@@ -8,7 +8,10 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -231,4 +234,93 @@ func TestGetTokenAutoGroupsReturnsFullFilteredGlobalOrderAndLimit(t *testing.T) 
 	require.NoError(t, common.Unmarshal(response.Data, &data))
 	assert.Equal(t, []string{"vip", "default"}, data.Groups)
 	assert.Equal(t, 1, data.MaxCount)
+}
+
+func TestDefaultAutoGroupAvailability(t *testing.T) {
+	initModelListColumnNames(t)
+	require.NoError(t, i18n.Init())
+	tests := []struct {
+		name        string
+		defaultAuto bool
+		usable      string
+		special     map[string]string
+		allowed     bool
+		description string
+	}{
+		{
+			name:        "default auto enables selection and token access",
+			defaultAuto: true, usable: `{"default":"Default"}`,
+			allowed: true, description: "auto",
+		},
+		{
+			name:   "disabled default keeps auto unavailable without permission",
+			usable: `{"default":"Default"}`,
+		},
+		{
+			name:    "explicit auto remains available with default disabled",
+			usable:  `{"default":"Default","auto":"Automatic routing"}`,
+			allowed: true, description: "Automatic routing",
+		},
+		{
+			name:        "default auto preserves its configured description",
+			defaultAuto: true, usable: `{"default":"Default","auto":"Automatic routing"}`,
+			allowed: true, description: "Automatic routing",
+		},
+		{
+			name:        "user group deny overrides default auto",
+			defaultAuto: true, usable: `{"default":"Default"}`,
+			special: map[string]string{"-:auto": ""},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			configureTokenAutoGroupsTest(t, "5", `["vip","missing","default"]`)
+			originalDefault := setting.DefaultUseAutoGroup
+			specialGroups := ratio_setting.GetGroupRatioSetting().GroupSpecialUsableGroup
+			originalSpecial := specialGroups.ReadAll()
+			t.Cleanup(func() {
+				setting.DefaultUseAutoGroup = originalDefault
+				specialGroups.Clear()
+				specialGroups.AddAll(originalSpecial)
+			})
+			setting.DefaultUseAutoGroup = test.defaultAuto
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(test.usable))
+			specialGroups.Clear()
+			specialGroups.Set("default", test.special)
+			user := setupTokenAutoGroupsControllerTest(t)
+
+			ctx, recorder := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/user/self/groups", nil, user.Id)
+			GetUserGroups(ctx)
+			response := decodeAPIResponse(t, recorder)
+			require.True(t, response.Success, response.Message)
+			var groups map[string]map[string]any
+			require.NoError(t, common.Unmarshal(response.Data, &groups))
+			expected := map[string]map[string]any{
+				"default": {"desc": "Default", "ratio": float64(1)},
+			}
+			if test.allowed {
+				expected["auto"] = map[string]any{"desc": test.description, "ratio": "auto"}
+			}
+			assert.Equal(t, expected, groups)
+
+			// Auto is a routing mode; enabling it grants no additional underlying groups.
+			assert.Equal(t, []string{"default"}, service.GetUserAutoGroup("default"))
+			assert.False(t, service.IsUserSelectableGroup("default", "vip"))
+
+			token := seedToken(t, model.DB, user.Id, "auto", "autogroupkey")
+			require.NoError(t, model.DB.Model(token).Update("group", "auto").Error)
+			authRecorder := httptest.NewRecorder()
+			authCtx, _ := gin.CreateTestContext(authRecorder)
+			authCtx.Request = httptest.NewRequest(http.MethodGet, "/v1/chat/completions", nil)
+			authCtx.Request.Header.Set("Authorization", "Bearer sk-autogroupkey")
+			middleware.TokenAuth()(authCtx)
+			if test.allowed {
+				assert.False(t, authCtx.IsAborted())
+				assert.Equal(t, "auto", common.GetContextKeyString(authCtx, constant.ContextKeyUsingGroup))
+			} else {
+				assert.True(t, authCtx.IsAborted())
+				assert.Equal(t, http.StatusForbidden, authRecorder.Code)
+			}
+		})
+	}
 }

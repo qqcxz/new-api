@@ -13,6 +13,10 @@ import (
 
 func GetUserUsableGroups(userGroup string) map[string]string {
 	groupsCopy := setting.GetUserUsableGroupsCopy()
+	if setting.DefaultUseAutoGroup {
+		// The default must be selectable; per-user rules below can still deny it.
+		groupsCopy["auto"] = setting.GetUsableGroupDescription("auto")
+	}
 	if userGroup != "" {
 		specialSettings, b := ratio_setting.GetGroupRatioSetting().GroupSpecialUsableGroup.Get(userGroup)
 		if b {
