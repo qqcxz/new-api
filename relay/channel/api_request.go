@@ -384,6 +384,11 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	if err != nil {
 		return nil, fmt.Errorf("new request failed: %w", err)
 	}
+	if info.IsStream {
+		// The stream scanner can only stop an upstream response after its headers
+		// arrive. Bind the HTTP request to the client for the entire exchange.
+		req = req.WithContext(c.Request.Context())
+	}
 	ApplyUpstreamBodyMetadata(req, requestBody)
 	headers := req.Header
 	err = a.SetupRequestHeader(c, &headers, info)
@@ -569,6 +574,10 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
 	resp, err := relayClient.Do(req)
 	if err != nil {
+		if clientErr := c.Request.Context().Err(); clientErr != nil && errors.Is(err, clientErr) {
+			return nil, types.NewErrorWithStatusCode(clientErr, types.ErrorCodeDoRequestFailed, http.StatusRequestTimeout,
+				types.ErrOptionWithSkipRetry())
+		}
 		// A url.Error quotes the request URL, whose query may carry a
 		// credential: log its operation, the host and the cause only.
 		reason := err.Error()

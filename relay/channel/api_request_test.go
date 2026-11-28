@@ -2,15 +2,129 @@ package channel
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type streamingTestAdaptor struct {
+	Adaptor
+	url string
+}
+
+func (a streamingTestAdaptor) GetRequestURL(*relaycommon.RelayInfo) (string, error) {
+	return a.url, nil
+}
+
+func (streamingTestAdaptor) SetupRequestHeader(*gin.Context, *http.Header, *relaycommon.RelayInfo) error {
+	return nil
+}
+
+func TestDoApiRequestCancelsUpstreamStreamOnClientDisconnect(t *testing.T) {
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	for _, tc := range []struct {
+		name        string
+		sendHeaders bool
+	}{
+		{name: "before upstream response headers"},
+		{name: "after the first stream frame", sendHeaders: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			started := make(chan struct{})
+			upstreamCanceled := make(chan struct{})
+			release := make(chan struct{})
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				close(started)
+				if tc.sendHeaders {
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, "data: first\n\n")
+					w.(http.Flusher).Flush()
+				}
+				select {
+				case <-r.Context().Done():
+					close(upstreamCanceled)
+				case <-release:
+				}
+			}))
+			defer upstream.Close()
+			defer close(release)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			waitCtx, stopWaiting := context.WithTimeout(t.Context(), 5*time.Second)
+			defer stopWaiting()
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx)
+			info := &relaycommon.RelayInfo{IsStream: true, DisablePing: true, ChannelMeta: &relaycommon.ChannelMeta{}}
+			firstFrame := make(chan string, 1)
+			finished := make(chan error, 1)
+			go func() {
+				resp, err := DoApiRequest(streamingTestAdaptor{url: upstream.URL}, c, info, strings.NewReader("{}"))
+				if err == nil {
+					helper.StreamScannerHandler(c, resp, info, func(data string, _ *helper.StreamResult) { firstFrame <- data })
+				}
+				finished <- err
+			}()
+
+			select {
+			case <-started:
+			case <-waitCtx.Done():
+				require.FailNow(t, "request did not reach the upstream")
+			}
+			if tc.sendHeaders {
+				select {
+				case frame := <-firstFrame:
+					assert.Equal(t, "first", frame)
+				case <-waitCtx.Done():
+					require.FailNow(t, "gateway did not read the first SSE frame")
+				}
+			}
+			cancel()
+			select {
+			case <-upstreamCanceled:
+			case <-waitCtx.Done():
+				require.FailNow(t, "upstream did not observe the cancellation")
+			}
+			select {
+			case err := <-finished:
+				if tc.sendHeaders {
+					require.NoError(t, err)
+					require.NotNil(t, info.StreamStatus)
+					assert.Equal(t, relaycommon.StreamEndReasonClientGone, info.StreamStatus.EndReason)
+					assert.ErrorIs(t, info.StreamStatus.EndError, context.Canceled)
+				} else {
+					require.ErrorIs(t, err, context.Canceled)
+					var apiErr *types.NewAPIError
+					require.ErrorAs(t, err, &apiErr)
+					assert.False(t, service.ShouldRetryRelayError(c, apiErr, 1))
+					// Even a normally retryable upstream error arriving at the same
+					// time must not start a new attempt for a disconnected client.
+					retryable := types.NewErrorWithStatusCode(errors.New("upstream busy"), types.ErrorCodeBadResponseStatusCode, http.StatusTooManyRequests)
+					assert.False(t, service.ShouldRetryRelayError(c, retryable, 1))
+				}
+			case <-waitCtx.Done():
+				require.FailNow(t, "relay did not return after cancellation")
+			}
+		})
+	}
+}
 
 func TestNewTaskAPIRequestInheritsClientCancellation(t *testing.T) {
 	recorder := httptest.NewRecorder()

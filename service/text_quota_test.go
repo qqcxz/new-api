@@ -113,7 +113,9 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 		usage                                     *dto.Usage
 		audio, stream, refund, insufficient, tool bool
 		realtime, reserveInsufficient             bool
-		failed, localEstimate, clientGone         bool
+		failed, localEstimate, noTerminal         bool
+		responseEvents                            []string
+		endReason                                 relaycommon.StreamEndReason
 		outputObserved, reportedUsage             bool
 		wallet, outboundImages, retryReservation  int
 		groupRatio                                float64
@@ -137,7 +139,32 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 		{name: "failed stream preserves reported input usage", expression: `tier("tokens", p * 2 + c * 2)`, estimate: 100, stream: true, failed: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100}, want: 100, unit: billingexpr.BillingUnitToken},
 		{name: "failed stream preserves a single output token", expression: `tier("tokens", p * 2 + c * 2)`, estimate: 100, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{PromptTokens: 100, CompletionTokens: 1, TotalTokens: 101}, want: 101, unit: billingexpr.BillingUnitToken},
 		{name: "failed stream with a completed tool remains billable", expression: flat, stream: true, failed: true, tool: true, usage: &dto.Usage{}, want: 7000, unit: billingexpr.BillingUnitRequest},
-		{name: "client cancellation cannot waive a fixed charge", expression: flat, stream: true, failed: true, clientGone: true, usage: &dto.Usage{}, want: 5000, unit: billingexpr.BillingUnitRequest},
+		{name: "explicit failure before client disconnect waives the fixed fee", expression: flat, stream: true, failed: true, endReason: relaycommon.StreamEndReasonClientGone, usage: &dto.Usage{}, unit: billingexpr.BillingUnitRequest},
+		{
+			name: "empty Responses client disconnect refunds estimated input", expression: `tier("tokens", p * 2 + c * 10)`, estimate: 53755, groupRatio: 0.1,
+			stream: true, noTerminal: true, endReason: relaycommon.StreamEndReasonClientGone, unit: billingexpr.BillingUnitToken,
+			responseEvents: []string{`{"type":"response.created","response":{"status":"in_progress","usage":null}}`},
+		},
+		{
+			name: "Responses EOF without terminal or content refunds fixed fee", expression: flat, stream: true, noTerminal: true,
+			endReason: relaycommon.StreamEndReasonEOF, unit: billingexpr.BillingUnitRequest,
+			responseEvents: []string{`{"type":"response.output_text.delta","delta":" "}`},
+		},
+		{
+			name: "interrupted Responses with partial output remains billable", expression: flat, stream: true, noTerminal: true,
+			endReason: relaycommon.StreamEndReasonTimeout, want: 5000, unit: billingexpr.BillingUnitRequest,
+			responseEvents: []string{`{"type":"response.output_text.done","text":"hello"}`},
+		},
+		{
+			name: "interrupted Responses with upstream usage remains billable", expression: `tier("tokens", p * 2 + c * 10)`, estimate: 100,
+			stream: true, noTerminal: true, endReason: relaycommon.StreamEndReasonClientGone, want: 20, unit: billingexpr.BillingUnitToken,
+			responseEvents: []string{`{"type":"response.in_progress","response":{"status":"in_progress","usage":{"input_tokens":20,"output_tokens":0,"total_tokens":20}}}`},
+		},
+		{
+			name: "completed Responses without usage keeps fixed price", expression: flat, stream: true,
+			endReason: relaycommon.StreamEndReasonEOF, want: 5000, unit: billingexpr.BillingUnitRequest,
+			responseEvents: []string{`{"type":"response.completed","response":{"status":"completed"}}`},
+		},
 		{name: "missing usage charges once", expression: flat, want: 5000, unit: billingexpr.BillingUnitRequest},
 		{name: "zero usage charges once", expression: flat, usage: &dto.Usage{}, want: 5000, unit: billingexpr.BillingUnitRequest},
 		{name: "stream charges once", expression: flat, stream: true, usage: &dto.Usage{PromptTokens: 100, CompletionTokens: 20, TotalTokens: 120}, want: 5000, unit: billingexpr.BillingUnitRequest},
@@ -166,6 +193,8 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 		{name: "task retry cannot exceed remaining wallet", expression: flat, retryReservation: 40000, wallet: 20000, reserveInsufficient: true, refund: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			streamError := tc.failed || tc.noTerminal
+			wantWaiver := streamError && tc.want == 0
 			quota := startingQuota
 			if tc.insufficient {
 				quota = 1
@@ -262,15 +291,29 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 					if tc.tool {
 						info.ResponsesUsageInfo = &relaycommon.ResponsesUsageInfo{BuiltInTools: map[string]*relaycommon.BuildInToolInfo{"fixed_billing_tool": {CallCount: 1}}}
 					}
+					usage := tc.usage
 					if tc.failed {
 						info.StreamStatus = relaycommon.NewStreamStatus()
 						info.StreamStatus.MarkFailed("upstream_rejected", "invalid_request_error", 422)
 						info.StreamStatus.ObserveAccounting(tc.outputObserved, tc.reportedUsage, tc.localEstimate)
-						if tc.clientGone {
-							info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, nil)
-						} else {
-							info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+						endReason := tc.endReason
+						if endReason == relaycommon.StreamEndReasonNone {
+							endReason = relaycommon.StreamEndReasonEOF
 						}
+						info.StreamStatus.SetEndReason(endReason, nil)
+					}
+					if len(tc.responseEvents) != 0 {
+						info.RelayFormat = types.RelayFormatOpenAIResponses
+						ctx.Request.URL.Path = "/v1/responses"
+						accumulator := NewResponsesUsageAccumulator(info)
+						info.StreamStatus.RequireTerminal()
+						for _, payload := range tc.responseEvents {
+							var event dto.ResponsesStreamResponse
+							require.NoError(t, common.UnmarshalJsonStr(payload, &event))
+							accumulator.Observe(&event, []byte(payload))
+						}
+						info.StreamStatus.SetEndReason(tc.endReason, nil)
+						usage = accumulator.Finish()
 					}
 					if tc.localEstimate {
 						common.SetContextKey(ctx, constant.ContextKeyLocalCountTokens, true)
@@ -280,9 +323,9 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 							InputTokens: tc.usage.PromptTokens, OutputTokens: tc.usage.CompletionTokens, TotalTokens: tc.usage.TotalTokens,
 						}, nil)
 					} else if tc.audio {
-						PostAudioConsumeQuota(ctx, info, tc.usage, nil)
+						PostAudioConsumeQuota(ctx, info, usage, nil)
 					} else {
-						PostTextConsumeQuota(ctx, info, tc.usage, nil)
+						PostTextConsumeQuota(ctx, info, usage, nil)
 					}
 					require.NoError(t, info.Billing.Settle(tc.want), "a repeated settlement must not charge again")
 					var log model.Log
@@ -290,20 +333,28 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 					assert.Equal(t, tc.want, log.Quota)
 					assert.Equal(t, tc.stream, log.IsStream)
 					assert.NotContains(t, log.Content, "nothing was charged")
-					if tc.failed && tc.want == 0 {
+					if wantWaiver {
 						assert.Contains(t, log.Content, "no charge was applied")
 					}
 					var other map[string]any
 					require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
 					assert.Equal(t, string(tc.unit), other["billing_unit"])
-					if tc.failed {
-						admin := other["admin_info"].(map[string]any)
+					if streamError {
+						admin, ok := other["admin_info"].(map[string]any)
+						require.True(t, ok)
 						assert.Equal(t, "unknown", admin["upstream_billing_status"])
-						if tc.want == 0 {
-							assert.Equal(t, map[string]any{"action": "waived", "reason": "failed_without_output_or_usage"}, other["billing_decision"])
-						} else {
-							assert.NotContains(t, other, "billing_decision")
+						stream, ok := other["stream_status"].(map[string]any)
+						require.True(t, ok)
+						assert.Equal(t, "error", stream["status"])
+						if tc.noTerminal {
+							assert.Equal(t, true, stream["missing_terminal"])
+							assert.Equal(t, string(tc.endReason), stream["end_reason"])
 						}
+					}
+					if wantWaiver {
+						assert.Equal(t, map[string]any{"action": "waived", "reason": "failed_without_output_or_usage"}, other["billing_decision"])
+					} else {
+						assert.NotContains(t, other, "billing_decision")
 					}
 					if tc.requestedImages > 0 {
 						count := tc.actualImages
@@ -350,7 +401,7 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 			assert.Equal(t, startingQuota-tc.want, token.RemainQuota)
 			assert.Equal(t, tc.want, user.UsedQuota)
 			assert.Equal(t, tc.want, token.UsedQuota)
-			if !tc.refund && !tc.insufficient && !(tc.failed && tc.want == 0) {
+			if !tc.refund && !tc.insufficient && !wantWaiver {
 				assert.Equal(t, 1, user.RequestCount)
 			} else {
 				assert.Zero(t, user.RequestCount)

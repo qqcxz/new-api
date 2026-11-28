@@ -83,16 +83,15 @@ func ObserveUpstreamStreamFailure(info *relaycommon.RelayInfo, data []byte) {
 	info.StreamStatus.RecordFailureDetails(event, maskStreamDiagnostic(nil, info, strings.TrimSpace(message)))
 }
 
-// shouldWaiveFailedStream is deliberately narrower than a transport error:
-// cancellation, missing final usage, or a blank visible answer is not proof
-// that no work occurred. Only an explicit failure with no output or reported
-// billable usage can discard an input-only local estimate or a fixed fee.
+// A stream failure, including a disconnect before a required terminal event,
+// can waive an input-only estimate or fixed fee only if no generated output or
+// billable upstream usage was observed.
 func shouldWaiveFailedStream(info *relaycommon.RelayInfo, usage *dto.Usage, localEstimate bool, summary textQuotaSummary) bool {
-	if info == nil || !info.IsStream || !info.StreamStatus.ResponseFailed() {
+	if info == nil || !info.IsStream {
 		return false
 	}
 	outcome := info.StreamStatus.OutcomeSnapshot()
-	if outcome.EndReason == relaycommon.StreamEndReasonClientGone || outcome.EndReason == relaycommon.StreamEndReasonPingFail {
+	if outcome.Response != relaycommon.ResponseOutcomeFailed && !outcome.MissingTerminal() {
 		return false
 	}
 	facts := info.StreamStatus.AccountingSnapshot()
@@ -172,8 +171,7 @@ func appendStreamBillingInfo(other *model.LogOther, info *relaycommon.RelayInfo,
 	}
 	other.SetAdmin("usage_source", streamUsageSource(info, usage, localEstimate))
 	outcome := info.StreamStatus.OutcomeSnapshot()
-	missingTerminal := outcome.ExpectsTerminal && outcome.Response == relaycommon.ResponseOutcomeUnknown && outcome.EndReason != relaycommon.StreamEndReasonDone
-	if info.StreamStatus.ResponseFailed() || !info.StreamStatus.IsNormalEnd() || info.StreamStatus.HasErrors() || missingTerminal {
+	if outcome.Response == relaycommon.ResponseOutcomeFailed || !info.StreamStatus.IsNormalEnd() || outcome.HasErrors || outcome.MissingTerminal() {
 		other.SetAdmin("upstream_billing_status", "unknown")
 	}
 }

@@ -135,6 +135,13 @@ type StreamOutcome struct {
 	IncompleteReason string
 }
 
+// MissingTerminal reports an ended stream that never reached the protocol's
+// completion marker or another terminal outcome.
+func (o StreamOutcome) MissingTerminal() bool {
+	return o.ExpectsTerminal && o.Response == ResponseOutcomeUnknown &&
+		o.EndReason != StreamEndReasonNone && o.EndReason != StreamEndReasonDone
+}
+
 func NewStreamStatus() *StreamStatus {
 	return &StreamStatus{}
 }

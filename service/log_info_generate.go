@@ -174,8 +174,8 @@ func appendStreamStatus(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, othe
 	ss := relayInfo.StreamStatus
 	outcome := ss.OutcomeSnapshot()
 	status := "ok"
-	missingTerminal := outcome.ExpectsTerminal && outcome.Response == relaycommon.ResponseOutcomeUnknown && outcome.EndReason != relaycommon.StreamEndReasonDone
-	if !ss.IsNormalEnd() || ss.HasErrors() || ss.ResponseFailed() || missingTerminal {
+	missingTerminal := outcome.MissingTerminal()
+	if !ss.IsNormalEnd() || outcome.HasErrors || outcome.Response == relaycommon.ResponseOutcomeFailed || missingTerminal {
 		status = "error"
 	}
 	streamInfo := map[string]any{

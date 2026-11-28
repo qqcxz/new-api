@@ -43,19 +43,21 @@ func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse, 
 	ObserveUpstreamStreamFailure(a.info, raw)
 	if event.Response != nil {
 		a.info.ObserveResponseModel(event.Response.Model)
+		// Compatible upstreams may report usage before the terminal event.
+		// Preserve it if the stream subsequently disconnects.
+		if usage := event.Response.Usage; usage != nil {
+			ApplyResponsesUsage(a.usage, usage)
+			reported := dto.HasOpenAIUsageTokens(a.usage) || usage.Cost != nil
+			a.info.StreamStatus.ObserveAccounting(false, reported, false)
+		}
 	}
 	a.started = true
 	ObserveResponsesOutcome(a.info, event)
 	switch event.Type {
 	case "response.completed", "response.done", "response.failed", "response.error", "response.incomplete", "response.cancelled", "response.canceled":
-		if event.Response != nil {
-			ApplyResponsesUsage(a.usage, event.Response.Usage)
-			reported := dto.HasOpenAIUsageTokens(a.usage) || (event.Response.Usage != nil && event.Response.Usage.Cost != nil)
-			a.info.StreamStatus.ObserveAccounting(false, reported, false)
-			if a.outputText.Len() == 0 {
-				// Some upstreams carry the output only on the terminal event.
-				a.outputText.WriteString(relayconvert.ExtractOutputTextFromResponses(event.Response))
-			}
+		if event.Response != nil && a.outputText.Len() == 0 {
+			// Some upstreams carry the output only on the terminal event.
+			a.outputText.WriteString(relayconvert.ExtractOutputTextFromResponses(event.Response))
 		}
 		// Vendor counts are cumulative on the terminal event and replace the
 		// web_search_call items counted from output_item.done.
@@ -86,6 +88,10 @@ func (a *ResponsesUsageAccumulator) Observe(event *dto.ResponsesStreamResponse, 
 	case "response.custom_tool_call_input.delta":
 		a.outputText.WriteString(event.Delta)
 		a.info.StreamStatus.ObserveAccounting(strings.TrimSpace(event.Delta) != "", false, false)
+	case "response.output_text.done", "response.reasoning_summary_text.done", "response.reasoning_text.done":
+		// A complete part can reach the client before the response terminates.
+		// Record the output without counting text already seen as deltas twice.
+		a.info.StreamStatus.ObserveAccounting(event.Text != nil && strings.TrimSpace(*event.Text) != "", false, false)
 	case "response.audio.delta", "response.output_audio.delta":
 		// Audio bytes prove generated work, but are not text token estimates.
 		a.info.StreamStatus.ObserveAccounting(event.Delta != "", false, false)
@@ -133,16 +139,18 @@ func (a *ResponsesUsageAccumulator) Finish() *dto.Usage {
 		a.imageCounter.Commit(a.info)
 		a.imageCommitted = true
 	}
+	outcome := a.info.StreamStatus.OutcomeSnapshot()
 	if a.usage.CompletionTokens == 0 {
-		if output := a.outputText.String(); output != "" &&
-			(!a.info.StreamStatus.ResponseFailed() || strings.TrimSpace(output) != "") {
+		output := a.outputText.String()
+		failed := outcome.Response == relaycommon.ResponseOutcomeFailed || outcome.MissingTerminal()
+		if output != "" && (!failed || strings.TrimSpace(output) != "") {
 			a.usage.CompletionTokens = tokenkit.Count(a.info.GetUpstreamModelName(), output)
 			a.info.StreamStatus.ObserveAccounting(true, false, true)
 		}
 	}
-	// Retain the historical missing-usage policy for unknown interruptions and
-	// cancellations. An explicit failure cannot turn metadata into input usage.
-	billsPrompt := a.usage.CompletionTokens != 0 || (a.started && !a.info.StreamStatus.ResponseFailed())
+	// Keep the input estimate for diagnostics and partial-output settlement.
+	// The billing path discards the charge for failures without observed work.
+	billsPrompt := a.usage.CompletionTokens != 0 || (a.started && outcome.Response != relaycommon.ResponseOutcomeFailed)
 	if a.usage.PromptTokens == 0 && billsPrompt {
 		a.usage.PromptTokens = a.info.GetEstimatePromptTokens()
 		a.info.StreamStatus.ObserveAccounting(false, false, a.usage.PromptTokens > 0)
