@@ -58,6 +58,7 @@ import type { UsageLog } from '../../data/schema'
 import {
   formatModelName,
   decodeBillingExprB64,
+  getLogTokenUsage,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   parseLogOther,
@@ -736,41 +737,36 @@ export function useCommonLogsColumns(
           const log = row.original
           if (!isDisplayableLogType(log.type)) return null
 
-          const other = parseLogOther(log.other)
-
-          const promptTokens = log.prompt_tokens || 0
-          const completionTokens = log.completion_tokens || 0
-          if (promptTokens === 0 && completionTokens === 0) {
+          const { hasTokens, cacheRead, cacheWrite, cacheHitRate } =
+            getLogTokenUsage(log, parseLogOther(log.other))
+          if (!hasTokens) {
             return <span className='text-muted-foreground text-xs'>-</span>
           }
-
-          const cacheReadTokens = other?.cache_tokens || 0
-          const cacheWrite5m = other?.cache_creation_tokens_5m || 0
-          const cacheWrite1h = other?.cache_creation_tokens_1h || 0
-          const hasSplitCache = cacheWrite5m > 0 || cacheWrite1h > 0
-          const cacheWriteTokens = hasSplitCache
-            ? cacheWrite5m + cacheWrite1h
-            : other?.cache_creation_tokens || 0
 
           return (
             <div className='flex flex-col gap-0.5'>
               <span className='font-mono text-xs font-medium tabular-nums'>
-                {promptTokens.toLocaleString()} /{' '}
-                {completionTokens.toLocaleString()}
+                {log.prompt_tokens.toLocaleString()} /{' '}
+                {log.completion_tokens.toLocaleString()}
               </span>
-              {(cacheReadTokens > 0 || cacheWriteTokens > 0) && (
+              {(cacheRead > 0 || cacheWrite > 0) && (
                 <div className='flex items-center gap-1 text-[11px]'>
-                  {cacheReadTokens > 0 && (
+                  {cacheRead > 0 && (
                     <span className='text-muted-foreground/60'>
-                      {t('Cache')}↓ {cacheReadTokens.toLocaleString()}
+                      {t('Cache')}↓ {cacheRead.toLocaleString()}
                     </span>
                   )}
-                  {cacheWriteTokens > 0 && (
+                  {cacheWrite > 0 && (
                     <span className='text-muted-foreground/60'>
-                      ↑ {cacheWriteTokens.toLocaleString()}
+                      ↑ {cacheWrite.toLocaleString()}
                     </span>
                   )}
                 </div>
+              )}
+              {cacheHitRate && (
+                <span className='text-muted-foreground text-[11px] tabular-nums'>
+                  {t('Cache hit rate')} {cacheHitRate}
+                </span>
               )}
             </div>
           )

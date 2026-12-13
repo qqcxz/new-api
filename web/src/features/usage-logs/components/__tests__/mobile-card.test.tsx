@@ -224,6 +224,26 @@ it('keeps input, output and cache quantities readable without empty metric cells
   expect(screen.getByText('Output')).toBeVisible()
   expect(screen.getByText(/300/)).toBeVisible()
   expect(screen.getByText('Cache ↑ 200')).toBeVisible()
+  expect(screen.getByText('Cache hit rate 17.65%')).toBeVisible()
+})
+
+it('does not count cached tokens twice when input already includes reads', () => {
+  renderLogs({
+    logs: [
+      {
+        ...log,
+        prompt_tokens: 100996,
+        completion_tokens: 183,
+        other: JSON.stringify({ cache_tokens: 100608, cache_write_tokens: 0 }),
+      },
+    ],
+  })
+  expect(screen.getByText('Cache hit rate 99.62%')).toBeVisible()
+})
+
+it('hides the cache hit rate with the token column', () => {
+  renderLogs({ visibility: { prompt_tokens: false } })
+  expect(screen.queryByText(/Cache hit rate/)).not.toBeInTheDocument()
 })
 
 it('shows the established empty state when no logs exist', () => {

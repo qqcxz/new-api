@@ -78,6 +78,7 @@ function DetailPreview(props: {
   other: LogOtherData
   isAdmin: boolean
   type?: number
+  columnId?: 'content' | 'prompt_tokens'
 }) {
   const table = useReactTable({
     data: [makeLog(props.other, props.type)],
@@ -87,8 +88,8 @@ function DetailPreview(props: {
   const cell = table
     .getRowModel()
     .rows[0].getAllCells()
-    .find((item) => item.column.id === 'content')
-  if (!cell) throw new Error('The log must have a content column')
+    .find((item) => item.column.id === (props.columnId ?? 'content'))
+  if (!cell) throw new Error('Missing log column')
   return flexRender(cell.column.columnDef.cell, cell.getContext())
 }
 const plugin = {
@@ -131,6 +132,22 @@ function renderPreview(other: LogOtherData, isAdmin = true, type?: number) {
   )
   return screen.getByRole('button', { name: /./ })
 }
+
+test('shows the localized cache hit rate for a fully cached request in the token column', async () => {
+  i18n.addResourceBundle('zh', 'translation', zh.translation)
+  render(
+    <I18nextProvider i18n={i18n}>
+      <DetailPreview
+        other={{ claude: true, cache_tokens: 300 }}
+        isAdmin={false}
+        columnId='prompt_tokens'
+      />
+    </I18nextProvider>
+  )
+  expect(screen.getByText('Cache hit rate 100%')).toBeVisible()
+  await act(() => i18n.changeLanguage('zh'))
+  expect(screen.getByText('缓存命中率 100%')).toBeVisible()
+})
 
 test('keeps log details open when the parent refreshes with unchanged data', async () => {
   const other = { model_price: 0.25 }

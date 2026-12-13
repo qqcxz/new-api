@@ -109,6 +109,55 @@ test('shows the recorded request and response models in log details', () => {
   queryClient.clear()
 })
 
+test('uses the normalized total without adding cache reads or writes again', () => {
+  const client = renderDetails(
+    { input_tokens_total: 1000, cache_tokens: 600, cache_write_tokens: 100 },
+    200
+  )
+  expect(rowValue('Cache hit rate')).toBe('60%')
+  client.clear()
+})
+
+test('clamps uncached input to zero when reported cache prefixes overlap', () => {
+  const client = renderDetails(
+    { cache_tokens: 600, cache_write_tokens: 400 },
+    800
+  )
+  expect(rowValue('Cache hit rate')).toBe('60%')
+  client.clear()
+})
+
+test('counts Anthropic cache reads and writes once in the input total', () => {
+  const client = renderDetails(
+    {
+      usage_semantic: 'anthropic',
+      cache_tokens: 600,
+      cache_write_tokens: 300,
+      cache_creation_tokens: 300,
+      cache_creation_tokens_5m: 200,
+      cache_creation_tokens_1h: 100,
+    },
+    100
+  )
+  expect(rowValue('Cache hit rate')).toBe('60%')
+  client.clear()
+})
+
+test('shows zero for a reported cache miss', () => {
+  const client = renderDetails({ cache_tokens: 0 }, 500)
+  expect(rowValue('Cache hit rate')).toBe('0%')
+  client.clear()
+})
+
+test.each([{}, { cache_tokens: -1 }])(
+  'omits an unavailable cache hit rate for %j',
+  (other) => {
+    const client = renderDetails(other, 500)
+    expect(screen.queryByText('Cache hit rate')).not.toBeInTheDocument()
+    client.clear()
+  }
+)
+
 test('splits OpenAI cache writes into 30-minute and 12-hour rows with their prices', () => {
   const queryClient = renderDetails(
     {
@@ -124,6 +173,7 @@ test('splits OpenAI cache writes into 30-minute and 12-hour rows with their pric
     },
     4000
   )
+  expect(rowValue('Cache hit rate')).toBe('50%')
   expect(screen.getByText('500').previousElementSibling).toHaveTextContent(
     'Cache Write (30m)'
   )
@@ -255,6 +305,7 @@ describe('usage facts billing details', () => {
         1000
       )
     )
+    expect(rowValue('Cache hit rate')).toBe('30%')
     const billable = within(
       screen.getByRole('group', { name: 'Billable token breakdown' })
     )

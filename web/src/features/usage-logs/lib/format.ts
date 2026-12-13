@@ -28,6 +28,7 @@ import {
   getCachePriceLabels,
   getTierCachePricingMode,
 } from '@/features/pricing/lib/cache-pricing'
+import { formatPercent } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
 
 import type { UsageLog } from '../data/schema'
@@ -325,6 +326,59 @@ export interface TieredBillingSummary {
     price: number
     unit?: 'request' | 'image'
   }>
+}
+
+export function getLogTokenUsage(
+  log: UsageLog,
+  other: LogOtherData | null
+): {
+  hasTokens: boolean
+  cacheRead: number
+  cacheWrite: number
+  cacheHitRate: string | null
+} {
+  const cacheRead = other?.cache_tokens ?? 0
+  const splitWrites =
+    (other?.cache_creation_tokens_5m ?? 0) +
+    (other?.cache_creation_tokens_1h ?? 0)
+  const cacheWrite =
+    other?.cache_write_tokens ??
+    Math.max(other?.cache_creation_tokens ?? 0, splitWrites)
+
+  // Anthropic prompt_tokens excludes cache usage. Older logs may only carry
+  // the Claude flag or the 5m/1h split. A normalized input total includes both.
+  const promptExcludesCache =
+    other?.usage_semantic === 'anthropic' ||
+    (!other?.usage_semantic && (other?.claude || splitWrites > 0))
+  const reportedTotal = other?.input_tokens_total
+  let uncachedInput = log.prompt_tokens
+  if (reportedTotal != null && reportedTotal > 0) {
+    uncachedInput = reportedTotal - cacheRead - cacheWrite
+  } else if (!promptExcludesCache) {
+    uncachedInput -= cacheRead + cacheWrite
+  }
+  // Reported read and write prefixes can overlap; the remainder cannot be negative.
+  const totalInput = Math.max(0, uncachedInput) + cacheRead + cacheWrite
+  const hasRate =
+    Number.isSafeInteger(other?.cache_tokens) &&
+    Number.isSafeInteger(totalInput) &&
+    totalInput > 0 &&
+    log.prompt_tokens >= 0 &&
+    cacheRead >= 0 &&
+    cacheWrite >= 0
+
+  return {
+    hasTokens:
+      log.prompt_tokens > 0 ||
+      log.completion_tokens > 0 ||
+      cacheRead > 0 ||
+      cacheWrite > 0,
+    cacheRead,
+    cacheWrite,
+    cacheHitRate: hasRate
+      ? formatPercent((cacheRead / totalInput) * 100)
+      : null,
+  }
 }
 
 /**

@@ -80,6 +80,7 @@ import {
   getParamOverrideActionLabel,
   parseAuditLine,
   decodeBillingExprB64,
+  getLogTokenUsage,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   isViolationFeeLog,
@@ -409,17 +410,18 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
 
   const promptTokens = log.prompt_tokens || 0
   const completionTokens = log.completion_tokens || 0
-  const cacheRead = other.cache_tokens || 0
-  const cacheWrite = other.cache_creation_tokens || 0
+  const { hasTokens, cacheRead, cacheWrite, cacheHitRate } = getLogTokenUsage(
+    log,
+    other
+  )
+  if (!hasTokens) return null
+
   const cacheWrite5m = other.cache_creation_tokens_5m || 0
   const cacheWrite1h = other.cache_creation_tokens_1h || 0
   const cacheWrite12h = other.cache_creation_tokens_12h || 0
   // cache_creation_tokens counts OpenAI 30-minute and 12-hour writes together.
   const cacheWrite30m =
     cacheWrite12h > 0 ? Math.max(cacheWrite - cacheWrite12h, 0) : 0
-  const hasTokens = promptTokens > 0 || completionTokens > 0
-
-  if (!hasTokens) return null
 
   const compiled = compileBillingExpression(
     decodeBillingExprB64(other.expr_b64)
@@ -442,6 +444,10 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
       label: t('Cache Read'),
       value: cacheRead.toLocaleString(),
     })
+  }
+
+  if (cacheHitRate) {
+    rows.push({ label: t('Cache hit rate'), value: cacheHitRate })
   }
 
   if (other.image_cache_tokens !== undefined) {
