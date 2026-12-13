@@ -7835,6 +7835,13 @@
     "Zhipu": "智譜",
     "Zhipu GLM": "智譜GLM",
     "Zhipu V4": "智譜 V4",
-    "Zoom": "縮放"
+    "Zoom": "縮放",
+    "Invitation recharge reward": "邀請充值返利比例",
+    "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "被邀請用戶每次成功儲值後，按儲值額度的一定比例發放返利；設為 0 可關閉。",
+    "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "分享邀請連結，被邀請用戶成功儲值後可獲得 {{percentage}}% 的返利，並可隨時轉入帳戶餘額。",
+    "Share the referral link with new users.": "1. 將邀請連結分享給新用戶。",
+    "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. 被邀請用戶儲值後，你可獲得儲值額度 {{percentage}}% 的返利。",
+    "Transfer referral rewards to your balance anytime.": "3. 返利額度可隨時轉入帳戶餘額。",
+    "No invited users yet.": "暫無邀請紀錄。"
   }
 }

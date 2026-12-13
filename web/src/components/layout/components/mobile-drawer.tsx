@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
-import { X, User, Wallet, LogOut, ShieldCheck } from 'lucide-react'
+import { X, User, Wallet, LogOut, ShieldCheck, Gift } from 'lucide-react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 
@@ -142,6 +142,16 @@ function MobileUserProfile({ user, onNavigate }: MobileUserProfileProps) {
         >
           <Wallet className='size-4' />
           {t('Wallet')}
+        </Link>
+
+        <Link
+          to='/wallet'
+          hash='referral-program'
+          onClick={onNavigate}
+          className='text-primary/60 hover:text-primary/80 border-border flex items-center gap-2.5 border-b p-2.5 transition-colors'
+        >
+          <Gift className='size-4' />
+          {t('Referral Program')}
         </Link>
 
         {/* Sign out - consistent style */}

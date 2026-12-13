@@ -7835,6 +7835,13 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Invitation recharge reward": "Процент вознаграждения за пополнение приглашённого",
+    "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "Процент от каждого успешного пополнения приглашённого пользователя, начисляемый как вознаграждение. 0 — отключено.",
+    "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "Поделитесь ссылкой. Получайте {{percentage}}% от успешных пополнений приглашённых и переводите награду на баланс в любое время.",
+    "Share the referral link with new users.": "1. Поделитесь ссылкой с новыми пользователями.",
+    "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. После пополнения приглашённым вы получите {{percentage}}% суммы в виде вознаграждения.",
+    "Transfer referral rewards to your balance anytime.": "3. Переводите вознаграждение на баланс в любое время.",
+    "No invited users yet.": "Пока нет приглашённых пользователей."
   }
 }

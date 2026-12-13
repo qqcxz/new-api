@@ -7835,6 +7835,13 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "Invitation recharge reward": "招待ユーザーのチャージ還元率",
+    "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "招待ユーザーのチャージ成功ごとに還元する割合です。0 にすると無効になります。",
+    "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "招待リンクを共有しましょう。招待ユーザーのチャージ額の {{percentage}}% が還元され、いつでも残高に移せます。",
+    "Share the referral link with new users.": "1. 招待リンクを新しいユーザーに共有します。",
+    "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. 招待ユーザーがチャージすると、チャージ額の {{percentage}}% が還元されます。",
+    "Transfer referral rewards to your balance anytime.": "3. 還元分はいつでも残高に移せます。",
+    "No invited users yet.": "招待記録はありません。"
   }
 }

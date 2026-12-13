@@ -7835,6 +7835,13 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Invitation recharge reward": "Tỷ lệ thưởng nạp tiền của người được mời",
+    "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "Tỷ lệ thưởng trên mỗi lần nạp tiền thành công của người được mời. Đặt 0 để tắt.",
+    "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "Chia sẻ liên kết mời. Nhận {{percentage}}% mỗi lần nạp thành công của người được mời và chuyển thưởng vào số dư bất cứ lúc nào.",
+    "Share the referral link with new users.": "1. Chia sẻ liên kết mời với người dùng mới.",
+    "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. Khi người được mời nạp tiền, bạn nhận {{percentage}}% số tiền nạp làm thưởng.",
+    "Transfer referral rewards to your balance anytime.": "3. Chuyển tiền thưởng vào số dư bất cứ lúc nào.",
+    "No invited users yet.": "Chưa có người dùng được mời."
   }
 }

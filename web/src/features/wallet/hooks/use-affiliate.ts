@@ -38,6 +38,10 @@ import { generateAffiliateLink } from '../lib'
 export function useAffiliate() {
   const [affiliateCode, setAffiliateCode] = useState<string>('')
   const [affiliateLink, setAffiliateLink] = useState<string>('')
+  const [rewardPercentage, setRewardPercentage] = useState(0)
+  const [invitedUsers, setInvitedUsers] = useState<
+    { username: string; created_at: number }[]
+  >([])
   const [loading, setLoading] = useState(true)
   const [transferring, setTransferring] = useState(false)
   const { copyToClipboard } = useCopyToClipboard()
@@ -49,8 +53,10 @@ export function useAffiliate() {
       const response = requireServerSuccess(await getAffiliateCode())
 
       if (response.success && response.data) {
-        setAffiliateCode(response.data)
-        const link = generateAffiliateLink(response.data)
+        setAffiliateCode(response.data.code)
+        setRewardPercentage(response.data.percentage)
+        setInvitedUsers(response.data.invited_users)
+        const link = generateAffiliateLink(response.data.code)
         setAffiliateLink(link)
       }
     } catch (error) {
@@ -96,6 +102,8 @@ export function useAffiliate() {
   return {
     affiliateCode,
     affiliateLink,
+    rewardPercentage,
+    invitedUsers,
     loading,
     transferring,
     copyAffiliateLink,

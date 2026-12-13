@@ -25,6 +25,44 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUpdateOptionValidatesInvitationRewardPercentage(t *testing.T) {
+	paymentSetting := operation_setting.GetPaymentSetting()
+	previousConfirmed, previousTermsVersion := paymentSetting.ComplianceConfirmed, paymentSetting.ComplianceTermsVersion
+	paymentSetting.ComplianceConfirmed = false
+	paymentSetting.ComplianceTermsVersion = ""
+	t.Cleanup(func() {
+		paymentSetting.ComplianceConfirmed = previousConfirmed
+		paymentSetting.ComplianceTermsVersion = previousTermsVersion
+	})
+
+	tests := []struct {
+		name    string
+		value   string
+		message string
+	}{
+		{name: "below range", value: "-1", message: "between 0 and 100"},
+		{name: "above range", value: "100.01", message: "between 0 and 100"},
+		{name: "not a number", value: "NaN", message: "between 0 and 100"},
+		{name: "infinite", value: "Infinity", message: "between 0 and 100"},
+		{name: "compliance is not confirmed", value: "12.5", message: "confirm compliance terms"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			body, err := common.Marshal(OptionUpdateRequest{Key: "InvitationRewardPercentage", Value: testCase.value})
+			require.NoError(t, err)
+			recorder := httptest.NewRecorder()
+			context, _ := gin.CreateTestContext(recorder)
+			context.Request = httptest.NewRequest(http.MethodPut, "/api/option/", strings.NewReader(string(body)))
+
+			UpdateOption(context)
+
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			assert.Contains(t, recorder.Body.String(), `"success":false`)
+			assert.Contains(t, recorder.Body.String(), testCase.message)
+		})
+	}
+}
+
 func TestUpdateOptionRejectsInvalidTaskBillingExpressions(t *testing.T) {
 	const pluginKey = "billing-save-probe"
 	const modelName = "billing-save-model"

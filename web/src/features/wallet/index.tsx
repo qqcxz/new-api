@@ -99,6 +99,8 @@ export function Wallet(props: WalletProps) {
   } = usePayment()
   const {
     affiliateLink,
+    rewardPercentage,
+    invitedUsers,
     loading: affiliateLoading,
     transferQuota,
     transferring,
@@ -128,6 +130,14 @@ export function Wallet(props: WalletProps) {
   useEffect(() => {
     fetchUser()
   }, [fetchUser])
+
+  useEffect(() => {
+    if (!affiliateLoading && window.location.hash === '#referral-program') {
+      document
+        .querySelector('#referral-program')
+        ?.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [affiliateLoading])
 
   useEffect(() => {
     if (props.initialShowHistory) {
@@ -342,6 +352,8 @@ export function Wallet(props: WalletProps) {
             <AffiliateRewardsCard
               user={user}
               affiliateLink={affiliateLink}
+              rewardPercentage={rewardPercentage}
+              invitedUsers={invitedUsers}
               onTransfer={() => setTransferDialogOpen(true)}
               complianceConfirmed={
                 topupInfo?.payment_compliance_confirmed !== false

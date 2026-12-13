@@ -456,10 +456,26 @@ func GetAffCode(c *gin.Context) {
 			return
 		}
 	}
+	var invitedUsers []struct {
+		Username  string `json:"username"`
+		CreatedAt int64  `json:"created_at"`
+	}
+	if err := model.DB.Model(&model.User{}).Select("username", "created_at").Where("inviter_id = ?", id).Order("created_at DESC").Limit(100).Find(&invitedUsers).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	rewardPercentage := 0.0
+	if operation_setting.IsPaymentComplianceConfirmed() {
+		rewardPercentage = common.InvitationRewardPercentage
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    user.AffCode,
+		"data": gin.H{
+			"code":          user.AffCode,
+			"percentage":    rewardPercentage,
+			"invited_users": invitedUsers,
+		},
 	})
 	return
 }

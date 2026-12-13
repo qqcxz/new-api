@@ -934,4 +934,11 @@ export const STATIC_I18N_KEYS = [
   'Channel priorities changed. Refresh and try again.',
   'Invalid channel priority move',
   'Channel priority is outside the sortable range',
+  'Invitation recharge reward',
+  'Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.',
+  'Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.',
+  'Share the referral link with new users.',
+  'After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.',
+  'Transfer referral rewards to your balance anytime.',
+  'No invited users yet.',
 ] as const

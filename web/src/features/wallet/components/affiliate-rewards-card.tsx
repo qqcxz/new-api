@@ -32,6 +32,8 @@ import type { UserWalletData } from '../types'
 interface AffiliateRewardsCardProps {
   user: UserWalletData | null
   affiliateLink: string
+  rewardPercentage: number
+  invitedUsers: { username: string; created_at: number }[]
   onTransfer: () => void
   complianceConfirmed?: boolean
   loading?: boolean
@@ -40,6 +42,8 @@ interface AffiliateRewardsCardProps {
 export function AffiliateRewardsCard({
   user,
   affiliateLink,
+  rewardPercentage,
+  invitedUsers,
   onTransfer,
   complianceConfirmed = true,
   loading,
@@ -47,7 +51,11 @@ export function AffiliateRewardsCard({
   const { t } = useTranslation()
   if (loading) {
     return (
-      <Card data-card-hover='false' className='bg-muted/20 py-0'>
+      <Card
+        id='referral-program'
+        data-card-hover='false'
+        className='bg-muted/20 py-0'
+      >
         <CardContent className='grid gap-4 p-3 sm:p-4 lg:grid-cols-[minmax(220px,1fr)_minmax(220px,0.72fr)_minmax(320px,1.15fr)] lg:items-center'>
           <div>
             <Skeleton className='h-5 w-32' />
@@ -63,7 +71,11 @@ export function AffiliateRewardsCard({
   const hasRewards = (user?.aff_quota ?? 0) > 0
 
   return (
-    <Card data-card-hover='false' className='bg-muted/20 py-0'>
+    <Card
+      id='referral-program'
+      data-card-hover='false'
+      className='bg-muted/20 py-0'
+    >
       <CardContent className='grid gap-3 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(200px,1fr)_minmax(180px,0.65fr)_minmax(280px,1fr)] lg:items-center'>
         <div className='flex min-w-0 items-center gap-2.5'>
           <IconBadge tone='chart-3'>
@@ -75,10 +87,22 @@ export function AffiliateRewardsCard({
             </h3>
             <p className='text-muted-foreground line-clamp-1 text-xs'>
               {t(
-                'Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.'
+                'Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.',
+                { percentage: rewardPercentage }
               )}
             </p>
           </div>
+        </div>
+
+        <div className='text-muted-foreground rounded-md border border-dashed p-3 text-xs'>
+          <div>{t('Share the referral link with new users.')}</div>
+          <div>
+            {t(
+              'After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.',
+              { percentage: rewardPercentage }
+            )}
+          </div>
+          <div>{t('Transfer referral rewards to your balance anytime.')}</div>
         </div>
 
         <div className='grid grid-cols-3 gap-1.5 text-center'>
@@ -121,6 +145,25 @@ export function AffiliateRewardsCard({
             >
               {t('Transfer to Balance')}
             </Button>
+          )}
+        </div>
+        <div className='lg:col-span-3'>
+          <h4 className='mb-2 text-sm font-medium'>{t('Invited Users')}</h4>
+          {invitedUsers.length ? (
+            <ul className='grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3'>
+              {invitedUsers.map((invitee) => (
+                <li
+                  key={`${invitee.username}-${invitee.created_at}`}
+                  className='text-muted-foreground rounded-md border px-3 py-2'
+                >
+                  {invitee.username}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className='text-muted-foreground rounded-md border border-dashed p-4 text-center text-sm'>
+              {t('No invited users yet.')}
+            </p>
           )}
         </div>
         {!complianceConfirmed ? (

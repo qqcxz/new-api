@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -104,6 +105,30 @@ func creditTopUpQuota(tx *gorm.DB, userId int, creditedQuota int, updates map[st
 		return result.Error
 	}
 	if result.RowsAffected == 1 {
+		if operation_setting.IsPaymentComplianceConfirmed() && common.InvitationRewardPercentage > 0 && common.InvitationRewardPercentage <= 100 {
+			var invitee User
+			if err := tx.Select("id", "inviter_id").Where("id = ?", userId).First(&invitee).Error; err != nil {
+				return err
+			}
+			if invitee.InviterId > 0 && invitee.InviterId != userId {
+				reward, err := common.WalletQuotaFromDecimalStrict(decimal.NewFromInt(int64(creditedQuota)).Mul(decimal.NewFromFloat(common.InvitationRewardPercentage)).Div(decimal.NewFromInt(100)))
+				if err != nil {
+					return err
+				}
+				if reward > 0 {
+					result := tx.Model(&User{}).Where("id = ? AND aff_quota <= ? AND aff_history <= ?", invitee.InviterId, common.MaxQuota-reward, common.MaxQuota-reward).Updates(map[string]any{
+						"aff_quota":   gorm.Expr("aff_quota + ?", reward),
+						"aff_history": gorm.Expr("aff_history + ?", reward),
+					})
+					if result.Error != nil {
+						return result.Error
+					}
+					if result.RowsAffected == 0 {
+						common.SysError(common.LogText("invitation reward skipped because the inviter is missing or the reward quota limit was reached (inviter_id=%d)", invitee.InviterId))
+					}
+				}
+			}
+		}
 		return nil
 	}
 

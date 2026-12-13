@@ -7835,6 +7835,13 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Invitation recharge reward": "Pourcentage de récompense sur les recharges des filleuls",
+    "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "Pourcentage de chaque recharge réussie d’un filleul attribué en récompense. 0 désactive cette fonction.",
+    "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "Partagez votre lien. Gagnez {{percentage}} % des recharges réussies de vos filleuls et transférez vos récompenses vers votre solde à tout moment.",
+    "Share the referral link with new users.": "1. Partagez le lien de parrainage avec de nouveaux utilisateurs.",
+    "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. Après la recharge d’un filleul, vous recevez {{percentage}} % du montant en récompense.",
+    "Transfer referral rewards to your balance anytime.": "3. Transférez vos récompenses vers votre solde à tout moment.",
+    "No invited users yet.": "Aucun utilisateur invité pour le moment."
   }
 }
