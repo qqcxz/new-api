@@ -53,7 +53,16 @@ beforeEach(async () => {
     },
   })
   vi.mocked(useTopupInfo).mockReturnValue({
-    topupInfo: { payment_compliance_confirmed: false },
+    topupInfo: {
+      enable_online_topup: false,
+      enable_stripe_topup: false,
+      pay_methods: [],
+      min_topup: 1,
+      stripe_min_topup: 1,
+      amount_options: [],
+      discount: {},
+      payment_compliance_confirmed: false,
+    },
     presetAmounts: [],
     loading: false,
     refetch: vi.fn(),
