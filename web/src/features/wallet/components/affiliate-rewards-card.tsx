@@ -69,111 +69,128 @@ export function AffiliateRewardsCard({
   }
 
   const hasRewards = (user?.aff_quota ?? 0) > 0
+  const stats = [
+    [t('Total Earned'), formatQuota(user?.aff_history_quota ?? 0)],
+    [t('Invitation recharge reward'), `${rewardPercentage}%`],
+    [t('Invites'), String(user?.aff_count ?? 0)],
+    [t('Pending'), formatQuota(user?.aff_quota ?? 0)],
+  ]
 
   return (
-    <Card
-      id='referral-program'
-      data-card-hover='false'
-      className='bg-muted/20 py-0'
-    >
-      <CardContent className='grid gap-3 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(200px,1fr)_minmax(180px,0.65fr)_minmax(280px,1fr)] lg:items-center'>
-        <div className='flex min-w-0 items-center gap-2.5'>
-          <IconBadge tone='chart-3'>
-            <Share2 />
-          </IconBadge>
-          <div className='min-w-0'>
-            <h3 className='truncate text-sm font-semibold'>
-              {t('Referral Program')}
-            </h3>
-            <p className='text-muted-foreground line-clamp-1 text-xs'>
+    <div className='space-y-4'>
+      <Card data-card-hover='false' className='py-0'>
+        <CardContent className='space-y-5 p-4 sm:p-6'>
+          <div className='flex items-center gap-3'>
+            <IconBadge tone='info' size='title'>
+              <Share2 />
+            </IconBadge>
+            <div className='min-w-0'>
+              <h3 className='text-base font-semibold'>
+                {t('Invitation Rewards')}
+              </h3>
+              <p className='text-muted-foreground text-sm'>
+                {t(
+                  'Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.'
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-4'>
+            {stats.map(([label, value]) => (
+              <div key={label} className='rounded-lg border p-4'>
+                <div className='text-muted-foreground text-xs'>{label}</div>
+                <div className='mt-2 text-xl font-semibold tabular-nums'>
+                  {value}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className='flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center'>
+            <div className='min-w-0 flex-1'>
+              <div className='text-sm font-medium'>
+                {t('Your Referral Link')}
+              </div>
+              <p className='text-muted-foreground mt-1 text-xs'>
+                {t('Share the referral link with new users.')}
+              </p>
+            </div>
+            <div className='flex min-w-0 flex-1 items-center gap-2'>
+              <Input
+                value={affiliateLink}
+                readOnly
+                aria-label={t('Your Referral Link')}
+                className='min-w-0 font-mono text-xs'
+              />
+              <CopyButton
+                value={affiliateLink}
+                variant='outline'
+                className='size-9 shrink-0'
+                tooltip={t('Copy referral link')}
+                aria-label={t('Copy referral link')}
+              />
+            </div>
+          </div>
+
+          <div className='flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center'>
+            <div className='min-w-0 flex-1'>
+              <div className='text-sm font-medium'>{t('Pending')}</div>
+              <p className='text-muted-foreground mt-1 text-xs'>
+                {t('Transfer referral rewards to your balance anytime.')}
+              </p>
+            </div>
+            <div className='flex items-center gap-3'>
+              <span className='text-lg font-semibold tabular-nums'>
+                {formatQuota(user?.aff_quota ?? 0)}
+              </span>
+              {hasRewards && (
+                <Button
+                  onClick={onTransfer}
+                  disabled={!complianceConfirmed}
+                  size='sm'
+                >
+                  {t('Transfer to Balance')}
+                </Button>
+              )}
+            </div>
+          </div>
+          {!complianceConfirmed ? (
+            <p className='text-muted-foreground text-xs'>
               {t(
-                'Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.',
-                { percentage: rewardPercentage }
+                'Referral reward transfer is disabled until the administrator confirms compliance terms.'
               )}
             </p>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card data-card-hover='false' className='gap-0 overflow-hidden py-0'>
+        <CardContent className='p-0'>
+          <div className='border-b p-4 sm:p-5'>
+            <h3 className='text-sm font-semibold'>{t('Invited Users')}</h3>
+            <p className='text-muted-foreground mt-1 text-xs'>
+              {t('View the users who joined through your referral link.')}
+            </p>
           </div>
-        </div>
-
-        <div className='text-muted-foreground rounded-md border border-dashed p-3 text-xs'>
-          <div>{t('Share the referral link with new users.')}</div>
-          <div>
-            {t(
-              'After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.',
-              { percentage: rewardPercentage }
-            )}
-          </div>
-          <div>{t('Transfer referral rewards to your balance anytime.')}</div>
-        </div>
-
-        <div className='grid grid-cols-3 gap-1.5 text-center'>
-          {[
-            [t('Pending'), formatQuota(user?.aff_quota ?? 0)],
-            [t('Total Earned'), formatQuota(user?.aff_history_quota ?? 0)],
-            [t('Invites'), String(user?.aff_count ?? 0)],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <div className='text-muted-foreground truncate text-[10px] font-medium tracking-wider uppercase'>
-                {label}
-              </div>
-              <div className='mt-0.5 truncate text-sm font-semibold tabular-nums'>
-                {value}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className='flex items-center gap-2'>
-          <Input
-            value={affiliateLink}
-            readOnly
-            className='border-muted bg-background/70 h-9 min-w-0 flex-1 font-mono text-xs'
-          />
-          <CopyButton
-            value={affiliateLink}
-            variant='outline'
-            className='bg-background size-9 shrink-0'
-            iconClassName='size-4'
-            tooltip={t('Copy referral link')}
-            aria-label={t('Copy referral link')}
-          />
-          {hasRewards && (
-            <Button
-              onClick={onTransfer}
-              disabled={!complianceConfirmed}
-              className='h-9 shrink-0 px-3'
-              size='sm'
-            >
-              {t('Transfer to Balance')}
-            </Button>
-          )}
-        </div>
-        <div className='lg:col-span-3'>
-          <h4 className='mb-2 text-sm font-medium'>{t('Invited Users')}</h4>
           {invitedUsers.length ? (
-            <ul className='grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-3'>
+            <ul className='divide-y'>
               {invitedUsers.map((invitee) => (
                 <li
                   key={`${invitee.username}-${invitee.created_at}`}
-                  className='text-muted-foreground rounded-md border px-3 py-2'
+                  className='px-4 py-3 text-sm sm:px-5'
                 >
                   {invitee.username}
                 </li>
               ))}
             </ul>
           ) : (
-            <p className='text-muted-foreground rounded-md border border-dashed p-4 text-center text-sm'>
+            <p className='text-muted-foreground p-8 text-center text-sm'>
               {t('No invited users yet.')}
             </p>
           )}
-        </div>
-        {!complianceConfirmed ? (
-          <p className='text-muted-foreground text-xs lg:col-span-3'>
-            {t(
-              'Referral reward transfer is disabled until the administrator confirms compliance terms.'
-            )}
-          </p>
-        ) : null}
-      </CardContent>
-    </Card>
+        </CardContent>
+      </Card>
+    </div>
   )
 }

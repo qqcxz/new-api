@@ -29,6 +29,7 @@ import {
   MessageSquare,
   PlugZap,
   Radio,
+  Share2,
   ServerCog,
   Settings,
   ShieldCheck,
@@ -121,6 +122,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Profile'),
             url: '/profile',
             icon: User,
+          },
+          {
+            title: t('Invitation Rewards'),
+            url: '/referral',
+            icon: Share2,
           },
           {
             title: t('Security & Access'),

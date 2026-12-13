@@ -104,7 +104,7 @@ describe('security sidebar visibility', () => {
       result.current
         .find((group) => group.id === 'personal')
         ?.items.map((item) => item.title)
-    ).toEqual(['Wallet', 'Profile', 'Security & Access'])
+    ).toEqual(['Wallet', 'Profile', 'Invitation Rewards', 'Security & Access'])
     expect(
       result.current
         .flatMap((group) => group.items)
@@ -138,6 +138,31 @@ describe('security sidebar visibility', () => {
         .flatMap((group) => group.items)
         .some((item) => item.title === 'Security & Access')
     ).toBe(true)
+  })
+})
+
+describe('referral sidebar entry', () => {
+  it('links to the referral section on the wallet page and respects the admin toggle', () => {
+    const { result } = sidebarFor({
+      personal: { enabled: true, referral: true },
+    })
+    const personalItems =
+      result.current.find((group) => group.id === 'personal')?.items ?? []
+    expect(personalItems).toContainEqual(
+      expect.objectContaining({
+        title: 'Invitation Rewards',
+        url: '/referral',
+      })
+    )
+
+    const hidden = sidebarFor({
+      personal: { enabled: true, referral: false },
+    })
+    expect(
+      hidden.result.current
+        .flatMap((group) => group.items)
+        .some((item) => item.title === 'Invitation Rewards')
+    ).toBe(false)
   })
 })
 
