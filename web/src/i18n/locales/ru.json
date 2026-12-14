@@ -2252,7 +2252,6 @@
     "Each tier supports 0~2 conditions (over len, p, c); the last tier is the catch-all without conditions. Use len (full input length, including cache hits) for tier conditions to avoid mis-routing when cache hits reduce p.": "Каждый уровень поддерживает 0–2 условия (по len, p, c); последний уровень — резервный, без условий. Используйте len (полная длина ввода, включая попадания в кэш) для условий уровня, чтобы избежать ошибочной маршрутизации, когда попадания в кэш уменьшают p.",
     "Each tier supports up to 2 conditions; the last tier is the catch-all without conditions. Use full input length for tier conditions to avoid mis-routing when cache hits reduce billable input tokens.": "Каждый уровень поддерживает до 2 условий; последний уровень является резервным и не содержит условий. Используйте полную длину входа для условий уровня, чтобы кэш-попадания не снижали оплачиваемые входные токены и не приводили к неверному маршруту.",
     "Each tier supports up to 2 conditions. The last tier without conditions is the fallback.": "Каждый уровень поддерживает до 2 условий. Последний уровень без условий используется как резервный.",
-    "Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.": "Получайте вознаграждения, когда пользователи регистрируются по вашей реферальной ссылке. Переводите накопленные вознаграждения на баланс в любое время.",
     "Earnings": "Доход",
     "Easy to guess": "Легко угадать",
     "Edit": "Редактировать",
@@ -7844,9 +7843,14 @@
     "Invitation recharge reward": "Процент вознаграждения за пополнение приглашённого",
     "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "Процент от каждого успешного пополнения приглашённого пользователя, начисляемый как вознаграждение. 0 — отключено.",
     "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "Поделитесь ссылкой. Получайте {{percentage}}% от успешных пополнений приглашённых и переводите награду на баланс в любое время.",
-    "Share the referral link with new users.": "1. Поделитесь ссылкой с новыми пользователями.",
+    "Share your referral link to invite new users to register.": "Поделитесь реферальной ссылкой, чтобы пригласить новых пользователей зарегистрироваться.",
     "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. После пополнения приглашённым вы получите {{percentage}}% суммы в виде вознаграждения.",
-    "Transfer referral rewards to your balance anytime.": "3. Переводите вознаграждение на баланс в любое время.",
-    "No invited users yet.": "Пока нет приглашённых пользователей."
+    "No invited users yet.": "Пока нет приглашённых пользователей.",
+    "Total Rebate Quota": "Общий объём вознаграждений",
+    "Number of Invitees": "Число приглашённых",
+    "Transferable Rebate Quota": "Доступно для перевода",
+    "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "Вы получаете вознаграждение, когда приглашённый пользователь пополняет счёт. Размер зависит от суммы пополнения и вашей ставки вознаграждения.",
+    "Use the button to transfer available rebate quota to your account balance.": "Нажмите кнопку, чтобы перевести доступное вознаграждение на баланс.",
+    "No rebate quota is currently available to transfer.": "Сейчас нет вознаграждения, доступного для перевода."
   }
 }

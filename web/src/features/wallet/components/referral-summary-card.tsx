@@ -46,14 +46,14 @@ export function ReferralSummaryCard({ user }: { user: UserWalletData | null }) {
             <h3 className='text-sm font-semibold'>{t('Referral Program')}</h3>
             <p className='text-muted-foreground text-xs'>
               {t(
-                'Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.'
+                'Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.'
               )}
             </p>
           </div>
           <div className='grid min-w-64 flex-1 grid-cols-3 gap-3 text-sm'>
             <div>
               <div className='text-muted-foreground text-xs'>
-                {t('Pending')}
+                {t('Transferable Rebate Quota')}
               </div>
               <div className='font-semibold'>
                 {formatQuota(user?.aff_quota ?? 0)}
@@ -61,7 +61,7 @@ export function ReferralSummaryCard({ user }: { user: UserWalletData | null }) {
             </div>
             <div>
               <div className='text-muted-foreground text-xs'>
-                {t('Total Earned')}
+                {t('Total Rebate Quota')}
               </div>
               <div className='font-semibold'>
                 {formatQuota(user?.aff_history_quota ?? 0)}
@@ -69,7 +69,7 @@ export function ReferralSummaryCard({ user }: { user: UserWalletData | null }) {
             </div>
             <div>
               <div className='text-muted-foreground text-xs'>
-                {t('Invites')}
+                {t('Number of Invitees')}
               </div>
               <div className='font-semibold'>{user?.aff_count ?? 0}</div>
             </div>

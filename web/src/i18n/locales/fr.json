@@ -2252,7 +2252,6 @@
     "Each tier supports 0~2 conditions (over len, p, c); the last tier is the catch-all without conditions. Use len (full input length, including cache hits) for tier conditions to avoid mis-routing when cache hits reduce p.": "Chaque palier accepte 0 à 2 conditions (sur len, p, c) ; le dernier palier est le filet de sécurité sans condition. Utilisez len (longueur d'entrée complète, y compris les cache hits) pour les conditions de palier afin d'éviter les routages erronés lorsque les cache hits réduisent p.",
     "Each tier supports up to 2 conditions; the last tier is the catch-all without conditions. Use full input length for tier conditions to avoid mis-routing when cache hits reduce billable input tokens.": "Chaque palier accepte jusqu’à 2 conditions ; le dernier palier sert de repli sans condition. Utilisez la longueur complète de l’entrée pour éviter un mauvais aiguillage lorsque les lectures de cache réduisent les tokens d’entrée facturables.",
     "Each tier supports up to 2 conditions. The last tier without conditions is the fallback.": "Chaque palier prend en charge jusqu’à 2 conditions. Le dernier palier sans condition sert de repli.",
-    "Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.": "Gagnez des récompenses quand des utilisateurs rejoignent via votre lien de parrainage. Transférez-les vers votre solde à tout moment.",
     "Earnings": "Gains",
     "Easy to guess": "Facile à deviner",
     "Edit": "Modifier",
@@ -7844,9 +7843,14 @@
     "Invitation recharge reward": "Pourcentage de récompense sur les recharges des filleuls",
     "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "Pourcentage de chaque recharge réussie d’un filleul attribué en récompense. 0 désactive cette fonction.",
     "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "Partagez votre lien. Gagnez {{percentage}} % des recharges réussies de vos filleuls et transférez vos récompenses vers votre solde à tout moment.",
-    "Share the referral link with new users.": "1. Partagez le lien de parrainage avec de nouveaux utilisateurs.",
+    "Share your referral link to invite new users to register.": "Partagez votre lien de parrainage pour inviter de nouveaux utilisateurs à s’inscrire.",
     "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. Après la recharge d’un filleul, vous recevez {{percentage}} % du montant en récompense.",
-    "Transfer referral rewards to your balance anytime.": "3. Transférez vos récompenses vers votre solde à tout moment.",
-    "No invited users yet.": "Aucun utilisateur invité pour le moment."
+    "No invited users yet.": "Aucun utilisateur invité pour le moment.",
+    "Total Rebate Quota": "Total des remises",
+    "Number of Invitees": "Nombre de filleuls",
+    "Transferable Rebate Quota": "Remises transférables",
+    "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "Vous recevez une récompense lorsqu’un filleul recharge son compte. Elle est calculée selon le montant rechargé et votre taux de récompense.",
+    "Use the button to transfer available rebate quota to your account balance.": "Utilisez le bouton pour transférer les récompenses disponibles vers votre solde.",
+    "No rebate quota is currently available to transfer.": "Aucune récompense n’est actuellement disponible pour le transfert."
   }
 }

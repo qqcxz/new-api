@@ -2252,7 +2252,6 @@
     "Each tier supports 0~2 conditions (over len, p, c); the last tier is the catch-all without conditions. Use len (full input length, including cache hits) for tier conditions to avoid mis-routing when cache hits reduce p.": "每個檔位支援 0~2 個條件（針對 len、p、c），最後一檔為兜底檔無需條件。建議條件使用 len（完整輸入長度，含緩存命中），避免緩存命中降低 p 導致檔位誤判。",
     "Each tier supports up to 2 conditions; the last tier is the catch-all without conditions. Use full input length for tier conditions to avoid mis-routing when cache hits reduce billable input tokens.": "每個檔位最多支援 2 個條件；最後一個檔位是不帶條件的兜底檔。建議使用完整輸入長度作為檔位條件，避免緩存命中減少收費輸入 token 後誤判檔位。",
     "Each tier supports up to 2 conditions. The last tier without conditions is the fallback.": "每個階梯最多支援 2 個條件。最後一個無條件階梯作為兜底。",
-    "Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.": "Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.",
     "Earnings": "收益",
     "Easy to guess": "容易被猜到",
     "Edit": "編輯",
@@ -7087,7 +7086,7 @@
     "Transfer failed {{error}}": "劃轉失敗 {{error}}",
     "Transfer Rewards": "轉移獎勵",
     "Transfer successful": "轉賬成功",
-    "Transfer to Balance": "轉移到餘額",
+    "Transfer to Balance": "轉入餘額",
     "Translation": "翻譯",
     "Transparent Billing": "透明收費",
     "Trend": "趨勢",
@@ -7844,9 +7843,14 @@
     "Invitation recharge reward": "邀請充值返利比例",
     "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "被邀請用戶每次成功儲值後，按儲值額度的一定比例發放返利；設為 0 可關閉。",
     "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "分享邀請連結，被邀請用戶成功儲值後可獲得 {{percentage}}% 的返利，並可隨時轉入帳戶餘額。",
-    "Share the referral link with new users.": "1. 將邀請連結分享給新用戶。",
+    "Share your referral link to invite new users to register.": "分享您的邀請連結，邀請新用戶註冊。",
     "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. 被邀請用戶儲值後，你可獲得儲值額度 {{percentage}}% 的返利。",
-    "Transfer referral rewards to your balance anytime.": "3. 返利額度可隨時轉入帳戶餘額。",
-    "No invited users yet.": "暫無邀請紀錄。"
+    "No invited users yet.": "暫無邀請紀錄。",
+    "Total Rebate Quota": "累計返利額度",
+    "Number of Invitees": "邀請人數",
+    "Transferable Rebate Quota": "可轉返利額度",
+    "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "受邀用戶成功儲值後，您可按儲值金額和返利比例獲得返利。",
+    "Use the button to transfer available rebate quota to your account balance.": "點擊「轉入餘額」按鈕，可將可轉返利額度轉入帳戶餘額。",
+    "No rebate quota is currently available to transfer.": "目前沒有可轉入額度。"
   }
 }

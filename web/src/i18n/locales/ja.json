@@ -2252,7 +2252,6 @@
     "Each tier supports 0~2 conditions (over len, p, c); the last tier is the catch-all without conditions. Use len (full input length, including cache hits) for tier conditions to avoid mis-routing when cache hits reduce p.": "各層は 0~2 個の条件（len、p、c に対して）を設定でき、最後の層は条件なしのキャッチオール層です。キャッシュヒットによって p が下がり層が誤判定されるのを防ぐため、層の条件には len（キャッシュヒットを含む完全な入力長）を使用してください。",
     "Each tier supports up to 2 conditions; the last tier is the catch-all without conditions. Use full input length for tier conditions to avoid mis-routing when cache hits reduce billable input tokens.": "各階層は最大2つの条件をサポートします。最後の階層は条件なしのフォールバックです。キャッシュヒットで課金対象の入力トークンが減っても誤った階層にならないよう、条件には完全な入力長を使用してください。",
     "Each tier supports up to 2 conditions. The last tier without conditions is the fallback.": "各段階は最大 2 つの条件に対応します。条件のない最後の段階がフォールバックです。",
-    "Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.": "ユーザーがあなたの紹介リンクから登録すると報酬を獲得できます。貯まった報酬はいつでも残高へ振り替えられます。",
     "Earnings": "収益",
     "Easy to guess": "推測されやすい",
     "Edit": "編集",
@@ -7087,7 +7086,7 @@
     "Transfer failed {{error}}": "転送に失敗しました {{error}}",
     "Transfer Rewards": "報酬の振替",
     "Transfer successful": "転送が成功しました",
-    "Transfer to Balance": "残高への振替",
+    "Transfer to Balance": "残高に振替",
     "Translation": "翻訳",
     "Transparent Billing": "透明性のある請求",
     "Trend": "トレンド",
@@ -7844,9 +7843,14 @@
     "Invitation recharge reward": "招待ユーザーのチャージ還元率",
     "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "招待ユーザーのチャージ成功ごとに還元する割合です。0 にすると無効になります。",
     "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "招待リンクを共有しましょう。招待ユーザーのチャージ額の {{percentage}}% が還元され、いつでも残高に移せます。",
-    "Share the referral link with new users.": "1. 招待リンクを新しいユーザーに共有します。",
+    "Share your referral link to invite new users to register.": "紹介リンクを共有して新しいユーザーを招待し、登録してもらいましょう。",
     "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. 招待ユーザーがチャージすると、チャージ額の {{percentage}}% が還元されます。",
-    "Transfer referral rewards to your balance anytime.": "3. 還元分はいつでも残高に移せます。",
-    "No invited users yet.": "招待記録はありません。"
+    "No invited users yet.": "招待記録はありません。",
+    "Total Rebate Quota": "累計リベート額",
+    "Number of Invitees": "招待人数",
+    "Transferable Rebate Quota": "振替可能なリベート額",
+    "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "招待したユーザーがチャージを完了すると、チャージ額と紹介率に応じた報酬を獲得できます。",
+    "Use the button to transfer available rebate quota to your account balance.": "ボタンから利用可能な紹介報酬を残高に振り替えられます。",
+    "No rebate quota is currently available to transfer.": "現在、振替可能な紹介報酬はありません。"
   }
 }

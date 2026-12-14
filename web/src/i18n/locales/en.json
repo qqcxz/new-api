@@ -2252,7 +2252,6 @@
     "Each tier supports 0~2 conditions (over len, p, c); the last tier is the catch-all without conditions. Use len (full input length, including cache hits) for tier conditions to avoid mis-routing when cache hits reduce p.": "Each tier supports 0~2 conditions (over len, p, c); the last tier is the catch-all without conditions. Use len (full input length, including cache hits) for tier conditions to avoid mis-routing when cache hits reduce p.",
     "Each tier supports up to 2 conditions; the last tier is the catch-all without conditions. Use full input length for tier conditions to avoid mis-routing when cache hits reduce billable input tokens.": "Each tier supports up to 2 conditions; the last tier is the catch-all without conditions. Use full input length for tier conditions to avoid mis-routing when cache hits reduce billable input tokens.",
     "Each tier supports up to 2 conditions. The last tier without conditions is the fallback.": "Each tier supports up to 2 conditions. The last tier without conditions is the fallback.",
-    "Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.": "Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.",
     "Earnings": "Earnings",
     "Easy to guess": "Easy to guess",
     "Edit": "Edit",
@@ -7844,9 +7843,14 @@
     "Invitation recharge reward": "Invitation recharge reward",
     "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.",
     "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.",
-    "Share the referral link with new users.": "1. Share your referral link with new users.",
+    "Share your referral link to invite new users to register.": "Share your referral link to invite new users to register.",
     "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.",
-    "Transfer referral rewards to your balance anytime.": "3. Transfer referral rewards to your balance anytime.",
-    "No invited users yet.": "No invited users yet."
+    "No invited users yet.": "No invited users yet.",
+    "Total Rebate Quota": "Total Rebate Quota",
+    "Number of Invitees": "Number of Invitees",
+    "Transferable Rebate Quota": "Transferable Rebate Quota",
+    "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.",
+    "Use the button to transfer available rebate quota to your account balance.": "Use the button to transfer available rebate quota to your account balance.",
+    "No rebate quota is currently available to transfer.": "No rebate quota is currently available to transfer."
   }
 }

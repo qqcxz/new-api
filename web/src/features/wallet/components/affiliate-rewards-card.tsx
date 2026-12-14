@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Share2 } from 'lucide-react'
+import {
+  CircleDollarSign,
+  Percent,
+  Share2,
+  UsersRound,
+  Wallet,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
@@ -51,34 +57,57 @@ export function AffiliateRewardsCard({
   const { t } = useTranslation()
   if (loading) {
     return (
-      <Card
-        id='referral-program'
-        data-card-hover='false'
-        className='bg-muted/20 py-0'
-      >
-        <CardContent className='grid gap-4 p-3 sm:p-4 lg:grid-cols-[minmax(220px,1fr)_minmax(220px,0.72fr)_minmax(320px,1.15fr)] lg:items-center'>
-          <div>
+      <div className='space-y-4'>
+        <Card id='referral-program' data-card-hover='false' className='py-0'>
+          <CardContent className='space-y-5 p-4 sm:p-6'>
+            <div>
+              <Skeleton className='h-5 w-32' />
+              <Skeleton className='mt-2 h-4 w-64 max-w-full' />
+            </div>
+            <div className='grid gap-3 sm:grid-cols-3'>
+              {['total', 'percentage', 'invitees'].map((key) => (
+                <Skeleton key={key} className='h-20 rounded-lg' />
+              ))}
+            </div>
+            <Skeleton className='h-16 rounded-lg' />
+          </CardContent>
+        </Card>
+        <Skeleton className='h-24 rounded-lg' />
+        <Card data-card-hover='false' className='py-0'>
+          <CardContent className='space-y-2 p-4 sm:p-5'>
             <Skeleton className='h-5 w-32' />
-            <Skeleton className='mt-2 h-4 w-48' />
-          </div>
-          <Skeleton className='h-14 rounded-lg' />
-          <Skeleton className='h-10 rounded-lg' />
-        </CardContent>
-      </Card>
+            <Skeleton className='h-4 w-48' />
+          </CardContent>
+        </Card>
+      </div>
     )
   }
 
   const hasRewards = (user?.aff_quota ?? 0) > 0
   const stats = [
-    [t('Total Earned'), formatQuota(user?.aff_history_quota ?? 0)],
-    [t('Invitation recharge reward'), `${rewardPercentage}%`],
-    [t('Invites'), String(user?.aff_count ?? 0)],
-    [t('Pending'), formatQuota(user?.aff_quota ?? 0)],
+    {
+      label: t('Total Rebate Quota'),
+      value: formatQuota(user?.aff_history_quota ?? 0),
+      icon: CircleDollarSign,
+      highlighted: false,
+    },
+    {
+      label: t('Invitation recharge reward'),
+      value: `${rewardPercentage}%`,
+      icon: Percent,
+      highlighted: true,
+    },
+    {
+      label: t('Number of Invitees'),
+      value: String(user?.aff_count ?? 0),
+      icon: UsersRound,
+      highlighted: false,
+    },
   ]
 
   return (
     <div className='space-y-4'>
-      <Card data-card-hover='false' className='py-0'>
+      <Card id='referral-program' data-card-hover='false' className='py-0'>
         <CardContent className='space-y-5 p-4 sm:p-6'>
           <div className='flex items-center gap-3'>
             <IconBadge tone='info' size='title'>
@@ -90,17 +119,24 @@ export function AffiliateRewardsCard({
               </h3>
               <p className='text-muted-foreground text-sm'>
                 {t(
-                  'Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.'
+                  'Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.'
                 )}
               </p>
             </div>
           </div>
 
-          <div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-4'>
-            {stats.map(([label, value]) => (
+          <div className='grid gap-3 sm:grid-cols-3'>
+            {stats.map(({ label, value, icon: Icon, highlighted }) => (
               <div key={label} className='rounded-lg border p-4'>
-                <div className='text-muted-foreground text-xs'>{label}</div>
-                <div className='mt-2 text-xl font-semibold tabular-nums'>
+                <div className='text-muted-foreground flex items-center gap-2 text-xs'>
+                  <IconBadge tone='info' size='xs'>
+                    <Icon />
+                  </IconBadge>
+                  {label}
+                </div>
+                <div
+                  className={`mt-2 font-semibold tabular-nums ${highlighted ? 'text-primary text-3xl' : 'text-xl'}`}
+                >
                   {value}
                 </div>
               </div>
@@ -113,7 +149,7 @@ export function AffiliateRewardsCard({
                 {t('Your Referral Link')}
               </div>
               <p className='text-muted-foreground mt-1 text-xs'>
-                {t('Share the referral link with new users.')}
+                {t('Share your referral link to invite new users to register.')}
               </p>
             </div>
             <div className='flex min-w-0 flex-1 items-center gap-2'>
@@ -132,36 +168,53 @@ export function AffiliateRewardsCard({
               />
             </div>
           </div>
+        </CardContent>
+      </Card>
 
-          <div className='flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center'>
-            <div className='min-w-0 flex-1'>
-              <div className='text-sm font-medium'>{t('Pending')}</div>
-              <p className='text-muted-foreground mt-1 text-xs'>
-                {t('Transfer referral rewards to your balance anytime.')}
-              </p>
-            </div>
+      <Card data-card-hover='false' className='py-0'>
+        <CardContent className='flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5'>
+          <div className='flex-1'>
             <div className='flex items-center gap-3'>
-              <span className='text-lg font-semibold tabular-nums'>
-                {formatQuota(user?.aff_quota ?? 0)}
-              </span>
-              {hasRewards && (
-                <Button
-                  onClick={onTransfer}
-                  disabled={!complianceConfirmed}
-                  size='sm'
-                >
-                  {t('Transfer to Balance')}
-                </Button>
-              )}
+              <IconBadge tone='info' size='md'>
+                <Wallet />
+              </IconBadge>
+              <div>
+                <h3 className='text-sm font-semibold'>
+                  {t('Transferable Rebate Quota')}
+                </h3>
+                <p className='text-muted-foreground mt-1 text-xs'>
+                  {t(
+                    'Use the button to transfer available rebate quota to your account balance.'
+                  )}
+                </p>
+              </div>
             </div>
+            {!hasRewards ? (
+              <p className='text-warning mt-2 text-xs'>
+                {t('No rebate quota is currently available to transfer.')}
+              </p>
+            ) : null}
+            {hasRewards && !complianceConfirmed ? (
+              <p className='text-muted-foreground mt-2 text-xs'>
+                {t(
+                  'Referral reward transfer is disabled until the administrator confirms compliance terms.'
+                )}
+              </p>
+            ) : null}
           </div>
-          {!complianceConfirmed ? (
-            <p className='text-muted-foreground text-xs'>
-              {t(
-                'Referral reward transfer is disabled until the administrator confirms compliance terms.'
-              )}
-            </p>
-          ) : null}
+          <div className='flex items-center justify-between gap-3 sm:justify-end'>
+            <span className='text-lg font-semibold tabular-nums'>
+              {formatQuota(user?.aff_quota ?? 0)}
+            </span>
+            <Button
+              onClick={onTransfer}
+              disabled={!hasRewards || !complianceConfirmed}
+              size='sm'
+            >
+              <CircleDollarSign aria-hidden='true' />
+              {t('Transfer to Balance')}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

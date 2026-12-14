@@ -95,10 +95,62 @@ it('renders invitation reward details and keeps transfer disabled until complian
   )
 
   expect(await screen.findByText('Invitation Rewards')).toBeVisible()
+  expect(document.querySelector('#referral-program')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.'
+    )
+  ).toBeVisible()
+  expect(screen.getByText('Total Rebate Quota')).toBeVisible()
+  expect(screen.getByText('Invitation recharge reward')).toBeVisible()
+  expect(screen.getByText('Number of Invitees')).toBeVisible()
+  expect(screen.getByText('Transferable Rebate Quota')).toBeVisible()
+  expect(
+    screen.getByText(
+      'Share your referral link to invite new users to register.'
+    )
+  ).toBeVisible()
+  expect(
+    screen.getByText(
+      'Use the button to transfer available rebate quota to your account balance.'
+    )
+  ).toBeVisible()
   expect(
     screen.getByDisplayValue('https://example.test/register?aff=abcd')
   ).toBeVisible()
   expect(screen.getByText('bob')).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: 'Transfer to Balance' })
+  ).toBeDisabled()
+})
+
+it('shows a disabled transfer action when no rebate quota is available', async () => {
+  vi.mocked(getSelf).mockResolvedValueOnce({
+    success: true,
+    data: {
+      id: 1,
+      username: 'alice',
+      quota: 0,
+      used_quota: 0,
+      request_count: 0,
+      aff_quota: 0,
+      aff_history_quota: 9000,
+      aff_count: 2,
+      group: 'default',
+    },
+  })
+
+  render(
+    <I18nextProvider i18n={i18n}>
+      <ReferralPage />
+    </I18nextProvider>
+  )
+
+  expect(
+    await screen.findByText(
+      'No rebate quota is currently available to transfer.'
+    )
+  ).toBeVisible()
   expect(
     screen.getByRole('button', { name: 'Transfer to Balance' })
   ).toBeDisabled()

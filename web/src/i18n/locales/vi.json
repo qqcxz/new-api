@@ -2252,7 +2252,6 @@
     "Each tier supports 0~2 conditions (over len, p, c); the last tier is the catch-all without conditions. Use len (full input length, including cache hits) for tier conditions to avoid mis-routing when cache hits reduce p.": "Mỗi bậc hỗ trợ 0~2 điều kiện (đối với len, p, c); bậc cuối là bậc dự phòng không cần điều kiện. Hãy dùng len (độ dài đầu vào đầy đủ, bao gồm cả cache hits) cho điều kiện bậc để tránh định tuyến sai khi cache hits làm giảm p.",
     "Each tier supports up to 2 conditions; the last tier is the catch-all without conditions. Use full input length for tier conditions to avoid mis-routing when cache hits reduce billable input tokens.": "Mỗi tầng hỗ trợ tối đa 2 điều kiện; tầng cuối cùng là tầng dự phòng không có điều kiện. Hãy dùng độ dài đầu vào đầy đủ cho điều kiện tầng để tránh chọn sai tầng khi cache hit làm giảm token đầu vào tính phí.",
     "Each tier supports up to 2 conditions. The last tier without conditions is the fallback.": "Mỗi tầng hỗ trợ tối đa 2 điều kiện. Tầng cuối cùng không có điều kiện là tầng dự phòng.",
-    "Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.": "Nhận phần thưởng khi người dùng đăng ký qua liên kết giới thiệu của bạn. Chuyển phần thưởng tích lũy vào số dư bất cứ lúc nào.",
     "Earnings": "Thu nhập",
     "Easy to guess": "Dễ đoán",
     "Edit": "Chỉnh sửa",
@@ -7844,9 +7843,14 @@
     "Invitation recharge reward": "Tỷ lệ thưởng nạp tiền của người được mời",
     "Percentage of each successful invitee recharge credited as referral rewards. Set to 0 to disable.": "Tỷ lệ thưởng trên mỗi lần nạp tiền thành công của người được mời. Đặt 0 để tắt.",
     "Share your referral link. Earn {{percentage}}% of invitees’ successful recharges as rewards, then transfer rewards to your balance anytime.": "Chia sẻ liên kết mời. Nhận {{percentage}}% mỗi lần nạp thành công của người được mời và chuyển thưởng vào số dư bất cứ lúc nào.",
-    "Share the referral link with new users.": "1. Chia sẻ liên kết mời với người dùng mới.",
+    "Share your referral link to invite new users to register.": "Chia sẻ liên kết giới thiệu để mời người dùng mới đăng ký.",
     "After an invited user recharges, you earn {{percentage}}% of the recharge as referral rewards.": "2. Khi người được mời nạp tiền, bạn nhận {{percentage}}% số tiền nạp làm thưởng.",
-    "Transfer referral rewards to your balance anytime.": "3. Chuyển tiền thưởng vào số dư bất cứ lúc nào.",
-    "No invited users yet.": "Chưa có người dùng được mời."
+    "No invited users yet.": "Chưa có người dùng được mời.",
+    "Total Rebate Quota": "Tổng hạn mức thưởng",
+    "Number of Invitees": "Số người được mời",
+    "Transferable Rebate Quota": "Hạn mức thưởng có thể chuyển",
+    "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "Bạn nhận thưởng khi người được mời nạp tiền thành công. Mức thưởng được tính theo số tiền nạp và tỷ lệ thưởng giới thiệu của bạn.",
+    "Use the button to transfer available rebate quota to your account balance.": "Nhấn nút để chuyển phần thưởng giới thiệu hiện có vào số dư.",
+    "No rebate quota is currently available to transfer.": "Hiện không có hạn mức thưởng nào có thể chuyển."
   }
 }
