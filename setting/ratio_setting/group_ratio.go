@@ -65,6 +65,23 @@ func (p GroupPricing) Ratio(key string, fallback float64) float64 {
 	return fallback
 }
 
+func (pricing GroupPricing) ModelPrice(model string) (float64, bool) {
+	if price, ok := pricing["ModelPrice"].(float64); ok {
+		return price, true
+	}
+	if _, ok := pricing["ModelRatio"]; ok {
+		return -1, false
+	}
+	return GetModelPrice(model, false)
+}
+
+func (pricing GroupPricing) ModelRatio(model string) (float64, bool, string) {
+	if ratio, ok := pricing["ModelRatio"].(float64); ok {
+		return ratio, true, model
+	}
+	return GetModelRatio(model)
+}
+
 func GetGroupModelPricing(group, model string) GroupPricing {
 	models, _ := groupRatioSetting.GroupModelPricing.Get(group)
 	if len(models) == 0 {

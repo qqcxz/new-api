@@ -64,31 +64,14 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hostty
 	return groupRatioInfo
 }
 
-func modelPriceForGroup(pricing ratio_setting.GroupPricing, model string) (float64, bool) {
-	if price, ok := pricing["ModelPrice"].(float64); ok {
-		return price, true
-	}
-	if _, ok := pricing["ModelRatio"]; ok {
-		return -1, false
-	}
-	return ratio_setting.GetModelPrice(model, false)
-}
-
-func modelRatioForGroup(pricing ratio_setting.GroupPricing, model string) (float64, bool, string) {
-	if ratio, ok := pricing["ModelRatio"].(float64); ok {
-		return ratio, true, model
-	}
-	return ratio_setting.GetModelRatio(model)
-}
-
 // PrepareBillingForSelectedGroup keeps the original estimate and funding
 // session, but a group override can change the whole price, including its unit.
 func PrepareBillingForSelectedGroup(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
-	previous := info.UsingGroup
-	info.PriceData.GroupRatioInfo = HandleGroupRatio(c, info)
-	if previous == info.UsingGroup {
+	// Keep the same multiplier as the reservation unless routing actually switches groups.
+	if group, ok := c.Get("auto_group"); !ok || group == info.UsingGroup {
 		return service.PrepareTieredBillingForSelectedGroup(c, info)
 	}
+	info.PriceData.GroupRatioInfo = HandleGroupRatio(c, info)
 	if !info.GroupScopedPricing {
 		name := resolveBillingModelName(info.OriginModelName, info.UsingGroup)
 		if len(ratio_setting.GetGroupModelPricing(info.UsingGroup, name)) == 0 {
@@ -124,7 +107,7 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	billingModelName := info.GetBillingModelName()
 	pricing := ratio_setting.GetGroupModelPricing(info.UsingGroup, billingModelName)
 	info.GroupScopedPricing = len(pricing) > 0
-	modelPrice, usePrice := modelPriceForGroup(pricing, billingModelName)
+	modelPrice, usePrice := pricing.ModelPrice(billingModelName)
 
 	tiered := billing_setting.GroupBillingMode(pricing, billingModelName) == billing_setting.BillingModeTieredExpr
 	if (tiered || !usePrice) && info.PreConsumeMultiplier == 0 {
@@ -155,7 +138,7 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		preConsumedTokens := float64(promptTokens) * info.PreConsumeMultiplier
 		var success bool
 		var matchName string
-		modelRatio, success, matchName = modelRatioForGroup(pricing, billingModelName)
+		modelRatio, success, matchName = pricing.ModelRatio(billingModelName)
 		if !success {
 			acceptUnsetRatio := false
 			if info.UserSetting.AcceptUnsetRatioModel {
@@ -274,7 +257,7 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hostt
 	groupRatioInfo := HandleGroupRatio(c, info)
 
 	pricing := ratio_setting.GetGroupModelPricing(info.UsingGroup, info.OriginModelName)
-	modelPrice, success := modelPriceForGroup(pricing, info.OriginModelName)
+	modelPrice, success := pricing.ModelPrice(info.OriginModelName)
 	usePrice := success
 	var modelRatio float64
 
@@ -290,7 +273,7 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hostt
 		} else {
 			var ratioSuccess bool
 			var matchName string
-			modelRatio, ratioSuccess, matchName = modelRatioForGroup(pricing, info.OriginModelName)
+			modelRatio, ratioSuccess, matchName = pricing.ModelRatio(info.OriginModelName)
 			acceptUnsetRatio := false
 			if info.UserSetting.AcceptUnsetRatioModel {
 				acceptUnsetRatio = true

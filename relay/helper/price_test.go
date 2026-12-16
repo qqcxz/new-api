@@ -97,6 +97,9 @@ func TestModelPriceHelperUsesGroupScopedRatioAndKeepsGroupMultiplier(t *testing.
 	assert.Equal(t, float64(2), price.ModelRatio)
 	assert.Equal(t, float64(3), price.GroupRatioInfo.GroupRatio)
 	assert.Equal(t, 10*2*3, price.QuotaToPreConsume)
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"premium":8}`))
+	require.Nil(t, PrepareBillingForSelectedGroup(ctx, info))
+	assert.Equal(t, 3.0, info.PriceData.GroupRatioInfo.GroupRatio, "an in-flight attempt keeps its original multiplier")
 }
 
 func TestCrossGroupRetryUsesSelectedModelPrice(t *testing.T) {
