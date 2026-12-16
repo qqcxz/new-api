@@ -106,7 +106,7 @@ describe('usage log reject reason', () => {
     },
     billing_decision: {
       action: 'waived',
-      reason: 'failed_without_output_or_usage',
+      reason: 'interrupted_without_billable_output',
     },
   }
 
@@ -120,7 +120,7 @@ describe('usage log reject reason', () => {
     expect(screen.getByText('Unknown (not verified)')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'No charge: upstream failure without output or reported usage'
+        'No charge because the stream ended before billable output'
       )
     ).toBeInTheDocument()
   })
@@ -132,7 +132,7 @@ describe('usage log reject reason', () => {
     expect(screen.queryByText('Unknown (not verified)')).toBeNull()
     expect(
       screen.getByText(
-        'No charge: upstream failure without output or reported usage'
+        'No charge because the stream ended before billable output'
       )
     ).toBeInTheDocument()
   })

@@ -365,11 +365,11 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 	}
 
 	localEstimate := originUsage == nil || common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens)
-	waived := shouldWaiveFailedStream(relayInfo, originUsage, localEstimate, textQuotaSummary{CompletionTokens: usage.CompletionTokens})
+	waived := shouldWaiveFailedStream(relayInfo, originUsage, textQuotaSummary{CompletionTokens: usage.CompletionTokens})
 	// record all the consume log even if quota is 0
 	if waived {
 		quota = 0
-		logContent = append(logContent, common.NewMessage("Upstream stream failed without output or reported usage; no charge was applied"))
+		logContent = append(logContent, common.NewMessage("Upstream stream ended before billable output and no charge was applied"))
 	} else if totalTokens == 0 && !fixedPriceBilling {
 		// in this case, must be some error happened
 		// we cannot just return, because we may have to return the pre-consumed quota
@@ -393,7 +393,7 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 	appendUsageBillingPathForLog(other, localEstimate || relayInfo.StreamStatus.AccountingSnapshot().UsageEstimated, originUsage)
 	appendStreamBillingInfo(other, relayInfo, originUsage, localEstimate)
 	if waived {
-		other.SetPublic("billing_decision", map[string]any{"action": "waived", "reason": "failed_without_output_or_usage"})
+		other.SetPublic("billing_decision", map[string]any{"action": "waived", "reason": "interrupted_without_billable_output"})
 	}
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)

@@ -1302,7 +1302,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
           <DetailRow
             label={t('Billing Decision')}
             value={t(
-              'No charge: upstream failure without output or reported usage'
+              'No charge because the stream ended before billable output'
             )}
           />
         )}

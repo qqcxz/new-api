@@ -83,19 +83,22 @@ func ObserveUpstreamStreamFailure(info *relaycommon.RelayInfo, data []byte) {
 	info.StreamStatus.RecordFailureDetails(event, maskStreamDiagnostic(nil, info, strings.TrimSpace(message)))
 }
 
-// A stream failure, including a disconnect before a required terminal event,
-// can waive an input-only estimate or fixed fee only if no generated output or
-// billable upstream usage was observed.
-func shouldWaiveFailedStream(info *relaycommon.RelayInfo, usage *dto.Usage, localEstimate bool, summary textQuotaSummary) bool {
+// A failed, cancelled, incomplete, or interrupted stream is free when it
+// produced no billable output. Input usage alone does not prevent the waiver.
+func shouldWaiveFailedStream(info *relaycommon.RelayInfo, usage *dto.Usage, summary textQuotaSummary) bool {
 	if info == nil || !info.IsStream {
 		return false
 	}
 	outcome := info.StreamStatus.OutcomeSnapshot()
-	if outcome.Response != relaycommon.ResponseOutcomeFailed && !outcome.MissingTerminal() {
+	interrupted := outcome.Response == relaycommon.ResponseOutcomeFailed ||
+		outcome.Response == relaycommon.ResponseOutcomeCancelled ||
+		outcome.Response == relaycommon.ResponseOutcomeIncomplete ||
+		outcome.MissingTerminal()
+	if !interrupted {
 		return false
 	}
 	facts := info.StreamStatus.AccountingSnapshot()
-	if facts.OutputObserved || facts.UpstreamUsageObserved || summary.CompletionTokens > 0 || !summary.ToolCallSurchargeQuota.IsZero() {
+	if facts.OutputObserved || summary.CompletionTokens > 0 || !summary.ToolCallSurchargeQuota.IsZero() {
 		return false
 	}
 	if info.ResponsesUsageInfo != nil {
@@ -108,40 +111,22 @@ func shouldWaiveFailedStream(info *relaycommon.RelayInfo, usage *dto.Usage, loca
 	if info.ImageRequestCount > 0 {
 		return false
 	}
-	// Native billing snapshots can contain cache or hidden reasoning usage even
-	// when converted top-level prompt/completion counts are zero.
-	if native, ok := usageFromBillingUsage(usage); ok && dto.HasOpenAIUsageTokens(native) {
-		// A purely local native snapshot is still an estimate. Mixed snapshots
-		// are protected by UpstreamUsageObserved above, recorded on ingestion.
-		if !usage.BillingUsage.Estimated || !facts.UsageEstimated {
-			return false
-		}
-		// Only a plain input estimate may be discarded. Canonical Gemini
-		// snapshots synthesize TextTokens, so remove that redundant input field
-		// too, while retaining native cache, audio and hidden reasoning work.
-		nativeDetails := *native
-		nativeDetails.PromptTokens = 0
-		nativeDetails.TotalTokens = 0
-		nativeDetails.InputTokens = 0
-		nativeDetails.PromptTokensDetails.TextTokens = 0
-		if dto.HasOpenAIUsageTokens(&nativeDetails) || nativeDetails.Cost != nil || (nativeDetails.OutputTokensDetails != nil && *nativeDetails.OutputTokensDetails != (dto.OutputTokenDetails{})) {
-			return false
-		}
+	if hasOutputUsage(usage) {
+		return false
 	}
-	if usage != nil {
-		if usage.Cost != nil {
-			return false
-		}
-		// An input-only local fallback sets PromptTokens and TotalTokens. Any
-		// other usage field can be real cache, audio or hidden reasoning work.
-		reportedDetails := *usage
-		reportedDetails.PromptTokens = 0
-		reportedDetails.TotalTokens = 0
-		if dto.HasOpenAIUsageTokens(&reportedDetails) || (usage.OutputTokensDetails != nil && *usage.OutputTokensDetails != (dto.OutputTokenDetails{})) {
-			return false
-		}
+	if native, ok := usageFromBillingUsage(usage); ok && hasOutputUsage(native) {
+		return false
 	}
-	return localEstimate || facts.UsageEstimated || !dto.HasOpenAIUsageTokens(usage)
+	return true
+}
+
+func hasOutputUsage(usage *dto.Usage) bool {
+	if usage == nil {
+		return false
+	}
+	return usage.CompletionTokens > 0 || usage.OutputTokens > 0 ||
+		usage.CompletionTokenDetails != (dto.OutputTokenDetails{}) ||
+		(usage.OutputTokensDetails != nil && *usage.OutputTokensDetails != (dto.OutputTokenDetails{}))
 }
 
 func streamUsageSource(info *relaycommon.RelayInfo, usage *dto.Usage, localEstimate bool) string {
@@ -171,7 +156,10 @@ func appendStreamBillingInfo(other *model.LogOther, info *relaycommon.RelayInfo,
 	}
 	other.SetAdmin("usage_source", streamUsageSource(info, usage, localEstimate))
 	outcome := info.StreamStatus.OutcomeSnapshot()
-	if outcome.Response == relaycommon.ResponseOutcomeFailed || !info.StreamStatus.IsNormalEnd() || outcome.HasErrors || outcome.MissingTerminal() {
+	if outcome.Response == relaycommon.ResponseOutcomeFailed ||
+		outcome.Response == relaycommon.ResponseOutcomeCancelled ||
+		outcome.Response == relaycommon.ResponseOutcomeIncomplete ||
+		!info.StreamStatus.IsNormalEnd() || outcome.HasErrors || outcome.MissingTerminal() {
 		other.SetAdmin("upstream_billing_status", "unknown")
 	}
 }

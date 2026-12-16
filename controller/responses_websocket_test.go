@@ -962,8 +962,8 @@ func TestResponsesStreamOutcomesPreserveAccounting(t *testing.T) {
 						assert.JSONEq(t, expected, string(actual), "upstream frames must be delivered once and unchanged")
 					}
 				}
-				// Explicit failures without output or reported usage refund the fixed
-				// fee; delivered output, reported usage and successful requests remain billable.
+				// Interrupted streams waive input-only charges. Generated output
+				// and successful requests remain billable.
 				quotas := []int{tc.wantQuota}
 				if tc.failed {
 					// The first terminal must complete settlement and middleware before
@@ -988,16 +988,15 @@ func TestResponsesStreamOutcomesPreserveAccounting(t *testing.T) {
 				if tc.failed {
 					assert.Equal(t, "error", stream["status"])
 					assert.Equal(t, "failed", stream["response_status"])
+				} else if tc.name == "completed-at-output-limit" {
+					assert.Equal(t, "error", stream["status"])
+					assert.Equal(t, "incomplete", stream["response_status"])
 				} else {
 					assert.Equal(t, "ok", stream["status"])
-					if tc.name == "completed-at-output-limit" {
-						assert.Equal(t, "incomplete", stream["response_status"])
-					} else {
-						assert.Equal(t, "completed", stream["response_status"])
-					}
+					assert.Equal(t, "completed", stream["response_status"])
 				}
 				if tc.wantQuota == 0 {
-					assert.Equal(t, map[string]any{"action": "waived", "reason": "failed_without_output_or_usage"}, other["billing_decision"])
+					assert.Equal(t, map[string]any{"action": "waived", "reason": "interrupted_without_billable_output"}, other["billing_decision"])
 					assert.Zero(t, logs[0].PromptTokens)
 					assert.Zero(t, logs[0].CompletionTokens)
 				} else {
@@ -1354,7 +1353,14 @@ func TestResponsesWebSocketAcceptsCancelAfterControlError(t *testing.T) {
 	require.NoError(t, fixture.client.WriteMessage(websocket.TextMessage, []byte(`{"type":"response.cancel","response_id":"active"}`)))
 	assert.Equal(t, "response.cancelled", readResponsesWSTestEvent(t, fixture.client)["type"])
 	fixture.closeAndWait(t)
-	assertResponsesWSAccounting(t, fixture, []int{1000})
+	assertResponsesWSAccounting(t, fixture, []int{0})
+	var log model.Log
+	require.NoError(t, model.LOG_DB.Where("token_id = ? AND type = ?", fixture.token.Id, model.LogTypeConsume).Take(&log).Error)
+	assert.Equal(t, 1000, log.PromptTokens)
+	assert.Zero(t, log.CompletionTokens)
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.Equal(t, map[string]any{"action": "waived", "reason": "interrupted_without_billable_output"}, other["billing_decision"])
 }
 
 // A late error that names the previous response must not end the request

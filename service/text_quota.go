@@ -438,12 +438,12 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		}
 	}
 
-	waived := shouldWaiveFailedStream(relayInfo, originUsage, common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens), summary)
+	waived := shouldWaiveFailedStream(relayInfo, originUsage, summary)
 	if waived {
 		// Decide after pricing but before counters and funding. Fixed-price
 		// expressions and estimation fallbacks must not re-charge a failed stream.
 		summary.Quota = 0
-		extraContent = append(extraContent, common.NewMessage("Upstream stream failed without output or reported usage; no charge was applied"))
+		extraContent = append(extraContent, common.NewMessage("Upstream stream ended before billable output and no charge was applied"))
 	}
 
 	for _, item := range summary.ToolSurchargeItems {
@@ -502,7 +502,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	appendUsageBillingPathForLog(other, localEstimate || relayInfo.StreamStatus.AccountingSnapshot().UsageEstimated, originUsage)
 	appendStreamBillingInfo(other, relayInfo, originUsage, localEstimate)
 	if waived {
-		other.SetPublic("billing_decision", map[string]any{"action": "waived", "reason": "failed_without_output_or_usage"})
+		other.SetPublic("billing_decision", map[string]any{"action": "waived", "reason": "interrupted_without_billable_output"})
 	}
 	if adminRejectReason != "" {
 		other.SetAdmin("reject_reason", adminRejectReason)

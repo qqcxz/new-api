@@ -113,11 +113,13 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 		usage                                     *dto.Usage
 		audio, stream, refund, insufficient, tool bool
 		realtime, reserveInsufficient             bool
-		failed, localEstimate, noTerminal         bool
+		failed, cancelled, incomplete             bool
+		localEstimate, noTerminal                 bool
 		responseEvents                            []string
 		endReason                                 relaycommon.StreamEndReason
 		outputObserved, reportedUsage             bool
 		wallet, outboundImages, retryReservation  int
+		wantLogPromptTokens                       int
 		groupRatio                                float64
 		want                                      int
 		unit                                      billingexpr.BillingUnit
@@ -125,21 +127,23 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 	}{
 		{name: "failed audio stream without usage refunds its fixed fee", expression: flat, audio: true, stream: true, failed: true, unit: billingexpr.BillingUnitRequest},
 		{name: "failed audio stream does not charge estimated input", expression: `tier("tokens", p * 2 + c * 2)`, estimate: 100, audio: true, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100}, unit: billingexpr.BillingUnitToken},
-		{name: "failed audio stream keeps reported audio work", expression: flat, audio: true, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100, PromptTokensDetails: dto.InputTokenDetails{AudioTokens: 100}}, want: 5000, unit: billingexpr.BillingUnitRequest},
+		{name: "failed audio stream with input audio usage waives fixed fee", expression: flat, audio: true, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100, PromptTokensDetails: dto.InputTokenDetails{AudioTokens: 100}}, unit: billingexpr.BillingUnitRequest},
 		{name: "failed audio stream keeps hidden reasoning work", expression: flat, audio: true, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{CompletionTokenDetails: dto.OutputTokenDetails{ReasoningTokens: 5}}, want: 5000, unit: billingexpr.BillingUnitRequest},
 		{name: "purely estimated native input cannot charge a failed stream", expression: flat, stream: true, failed: true, localEstimate: true, usage: estimatedNativeUsage, unit: billingexpr.BillingUnitRequest},
 		{name: "native hidden reasoning survives an estimated snapshot", expression: flat, stream: true, failed: true, localEstimate: true, usage: nativeReasoningUsage, want: 5000, unit: billingexpr.BillingUnitRequest},
-		{name: "mixed native usage keeps a failed stream billable", expression: flat, stream: true, failed: true, localEstimate: true, reportedUsage: true, usage: estimatedNativeUsage, want: 5000, unit: billingexpr.BillingUnitRequest},
+		{name: "mixed input-only native usage still waives a failed stream", expression: flat, stream: true, failed: true, localEstimate: true, reportedUsage: true, usage: estimatedNativeUsage, unit: billingexpr.BillingUnitRequest},
 		{name: "failed fixed-price stream without usage is free", expression: flat, stream: true, failed: true, usage: &dto.Usage{}, unit: billingexpr.BillingUnitRequest},
 		{name: "failed stream does not charge estimated input", expression: `tier("tokens", p * 2 + c * 2)`, estimate: 100, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100}, unit: billingexpr.BillingUnitToken},
 		{name: "failed stream with an unpriced tool result keeps its fixed fee", expression: flat, stream: true, failed: true, outputObserved: true, usage: &dto.Usage{}, want: 5000, unit: billingexpr.BillingUnitRequest},
-		{name: "reported usage survives a later estimated input", expression: flat, stream: true, failed: true, localEstimate: true, reportedUsage: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100}, want: 5000, unit: billingexpr.BillingUnitRequest},
+		{name: "reported input usage does not prevent a failed-stream waiver", expression: flat, stream: true, failed: true, localEstimate: true, reportedUsage: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100}, unit: billingexpr.BillingUnitRequest},
 		{name: "hidden reasoning details cannot waive a fixed charge", expression: flat, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100, CompletionTokenDetails: dto.OutputTokenDetails{ReasoningTokens: 5}}, want: 5000, unit: billingexpr.BillingUnitRequest},
 		{name: "output-only reasoning details cannot waive a fixed charge", expression: flat, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{OutputTokensDetails: &dto.OutputTokenDetails{ReasoningTokens: 5}}, want: 5000, unit: billingexpr.BillingUnitRequest},
-		{name: "failed stream preserves reported input usage", expression: `tier("tokens", p * 2 + c * 2)`, estimate: 100, stream: true, failed: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100}, want: 100, unit: billingexpr.BillingUnitToken},
+		{name: "failed stream waives reported input-only usage", expression: `tier("tokens", p * 2 + c * 2)`, estimate: 100, stream: true, failed: true, reportedUsage: true, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100}, unit: billingexpr.BillingUnitToken},
 		{name: "failed stream preserves a single output token", expression: `tier("tokens", p * 2 + c * 2)`, estimate: 100, stream: true, failed: true, localEstimate: true, usage: &dto.Usage{PromptTokens: 100, CompletionTokens: 1, TotalTokens: 101}, want: 101, unit: billingexpr.BillingUnitToken},
 		{name: "failed stream with a completed tool remains billable", expression: flat, stream: true, failed: true, tool: true, usage: &dto.Usage{}, want: 7000, unit: billingexpr.BillingUnitRequest},
 		{name: "explicit failure before client disconnect waives the fixed fee", expression: flat, stream: true, failed: true, endReason: relaycommon.StreamEndReasonClientGone, usage: &dto.Usage{}, unit: billingexpr.BillingUnitRequest},
+		{name: "cancelled empty stream with upstream input usage refunds reservation", expression: flat, stream: true, cancelled: true, reportedUsage: true, endReason: relaycommon.StreamEndReasonClientGone, usage: &dto.Usage{PromptTokens: 165116, TotalTokens: 165116}, unit: billingexpr.BillingUnitRequest},
+		{name: "incomplete empty stream with upstream input usage refunds reservation", expression: flat, stream: true, incomplete: true, reportedUsage: true, endReason: relaycommon.StreamEndReasonClientGone, usage: &dto.Usage{PromptTokens: 165116, TotalTokens: 165116}, unit: billingexpr.BillingUnitRequest},
 		{
 			name: "empty Responses client disconnect refunds estimated input", expression: `tier("tokens", p * 2 + c * 10)`, estimate: 53755, groupRatio: 0.1,
 			stream: true, noTerminal: true, endReason: relaycommon.StreamEndReasonClientGone, unit: billingexpr.BillingUnitToken,
@@ -156,9 +160,9 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 			responseEvents: []string{`{"type":"response.output_text.done","text":"hello"}`},
 		},
 		{
-			name: "interrupted Responses with upstream usage remains billable", expression: `tier("tokens", p * 2 + c * 10)`, estimate: 100,
-			stream: true, noTerminal: true, endReason: relaycommon.StreamEndReasonClientGone, want: 20, unit: billingexpr.BillingUnitToken,
-			responseEvents: []string{`{"type":"response.in_progress","response":{"status":"in_progress","usage":{"input_tokens":20,"output_tokens":0,"total_tokens":20}}}`},
+			name: "client disconnect with screenshot input usage refunds the estimated charge", expression: `len <= 272000 ? tier("standard", p * 8 + c * 40) : tier("long", p * 16 + c * 60)`, estimate: 165116, groupRatio: 0.1, wantLogPromptTokens: 165116,
+			stream: true, noTerminal: true, endReason: relaycommon.StreamEndReasonClientGone, unit: billingexpr.BillingUnitToken,
+			responseEvents: []string{`{"type":"response.in_progress","response":{"status":"in_progress","usage":{"input_tokens":165116,"output_tokens":0,"total_tokens":165116}}}`},
 		},
 		{
 			name: "completed Responses without usage keeps fixed price", expression: flat, stream: true,
@@ -193,7 +197,7 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 		{name: "task retry cannot exceed remaining wallet", expression: flat, retryReservation: 40000, wallet: 20000, reserveInsufficient: true, refund: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			streamError := tc.failed || tc.noTerminal
+			streamError := tc.failed || tc.cancelled || tc.incomplete || tc.noTerminal
 			wantWaiver := streamError && tc.want == 0
 			quota := startingQuota
 			if tc.insufficient {
@@ -292,10 +296,21 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 						info.ResponsesUsageInfo = &relaycommon.ResponsesUsageInfo{BuiltInTools: map[string]*relaycommon.BuildInToolInfo{"fixed_billing_tool": {CallCount: 1}}}
 					}
 					usage := tc.usage
-					if tc.failed {
+					if tc.failed || tc.cancelled || tc.incomplete || (tc.noTerminal && len(tc.responseEvents) == 0) {
 						info.StreamStatus = relaycommon.NewStreamStatus()
-						info.StreamStatus.MarkFailed("upstream_rejected", "invalid_request_error", 422)
+						if tc.failed {
+							info.StreamStatus.MarkFailed("upstream_rejected", "invalid_request_error", 422)
+						}
+						if tc.cancelled {
+							info.StreamStatus.MarkCancelled()
+						}
+						if tc.incomplete {
+							info.StreamStatus.MarkIncomplete("max_output_tokens")
+						}
 						info.StreamStatus.ObserveAccounting(tc.outputObserved, tc.reportedUsage, tc.localEstimate)
+						if tc.noTerminal {
+							info.StreamStatus.RequireTerminal()
+						}
 						endReason := tc.endReason
 						if endReason == relaycommon.StreamEndReasonNone {
 							endReason = relaycommon.StreamEndReasonEOF
@@ -332,6 +347,10 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 					require.NoError(t, logDB.Where("user_id = ?", user.Id).Take(&log).Error)
 					assert.Equal(t, tc.want, log.Quota)
 					assert.Equal(t, tc.stream, log.IsStream)
+					if tc.wantLogPromptTokens > 0 {
+						assert.Equal(t, tc.wantLogPromptTokens, log.PromptTokens)
+						assert.Zero(t, log.CompletionTokens)
+					}
 					assert.NotContains(t, log.Content, "nothing was charged")
 					if wantWaiver {
 						assert.Contains(t, log.Content, "no charge was applied")
@@ -343,6 +362,9 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 						admin, ok := other["admin_info"].(map[string]any)
 						require.True(t, ok)
 						assert.Equal(t, "unknown", admin["upstream_billing_status"])
+						if tc.wantLogPromptTokens > 0 {
+							assert.Equal(t, "upstream", admin["usage_source"])
+						}
 						stream, ok := other["stream_status"].(map[string]any)
 						require.True(t, ok)
 						assert.Equal(t, "error", stream["status"])
@@ -352,7 +374,7 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 						}
 					}
 					if wantWaiver {
-						assert.Equal(t, map[string]any{"action": "waived", "reason": "failed_without_output_or_usage"}, other["billing_decision"])
+						assert.Equal(t, map[string]any{"action": "waived", "reason": "interrupted_without_billable_output"}, other["billing_decision"])
 					} else {
 						assert.NotContains(t, other, "billing_decision")
 					}

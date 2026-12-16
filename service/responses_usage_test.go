@@ -55,7 +55,7 @@ func TestFailedStreamWithNonTextOutputCannotBeWaived(t *testing.T) {
 			accumulator.Observe(&dto.ResponsesStreamResponse{Type: "response.failed"}, nil)
 			usage := accumulator.Finish()
 			assert.Zero(t, usage.CompletionTokens, "binary output must not be counted as text tokens")
-			assert.False(t, shouldWaiveFailedStream(info, usage, false, textQuotaSummary{}), "generated non-text work must retain the configured fee")
+			assert.False(t, shouldWaiveFailedStream(info, usage, textQuotaSummary{}), "generated non-text work must retain the configured fee")
 		})
 	}
 }
