@@ -32,6 +32,7 @@ import { DynamicPricingBreakdown } from '../components/dynamic-pricing-breakdown
 import { ModelCard } from '../components/model-card'
 import { ModelDetailsContent } from '../components/model-details'
 import { ModelPriceCell } from '../components/model-price-cell'
+import { filterByGroup } from '../lib/filters'
 import { getTaskPricingDisplayTiers } from '../lib/task-matrix-display'
 import {
   hasSimpleTaskPricing,
@@ -54,6 +55,22 @@ it('shows an explicit free request price alongside token prices with distinct un
   expect(screen.getAllByText('$0/request').length).toBeGreaterThan(0)
   expect(screen.getAllByText('Input / 1M token').length).toBeGreaterThan(0)
   expect(screen.getAllByText('Price per request').length).toBeGreaterThan(0)
+})
+
+it('applies both the selected group and recharge rates to the token breakdown', () => {
+  render(
+    <DynamicPricingBreakdown
+      billingExpr='tier("standard", p * 3 + c * 9)'
+      taskPriceOptions={{
+        groupRatioMultiplier: 2,
+        showRechargePrice: true,
+        priceRate: 1,
+        usdExchangeRate: 4,
+      }}
+    />
+  )
+  expect(screen.getAllByText('$1.5000').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('$4.5000').length).toBeGreaterThan(0)
 })
 
 it('renders weekday and hour conditions as time windows instead of expression source', () => {
@@ -802,4 +819,83 @@ it('summarises the model-level token price in list and card views when ordinary 
   expect(screen.queryByText(/Not configured/)).not.toBeInTheDocument()
   expect(screen.queryByText(/providers/)).not.toBeInTheDocument()
   expect(screen.queryByText(/price not configured/)).not.toBeInTheDocument()
+})
+
+it('shows a single mixed-price card and the effective fixed and tier prices by group', () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+  const row: PricingModel = {
+    id: 1,
+    model_name: 'example',
+    quota_type: 1,
+    model_price: 0.4,
+    model_ratio: 0,
+    completion_ratio: 0,
+    enable_groups: ['premium', 'default', 'free'],
+    group_ratio: { premium: 2, default: 0.5, free: 0 },
+    group_pricing: {
+      premium: {
+        quota_type: 0,
+        model_ratio: 0,
+        completion_ratio: 0,
+        billing_mode: 'tiered_expr',
+        billing_expr: 'tier("standard", p * 3 + c * 9 + cr * 0.5)',
+      },
+    },
+  }
+  const details = {
+    groupRatio: row.group_ratio ?? {},
+    usableGroup: {
+      premium: { desc: '', ratio: 2 },
+      default: { desc: '', ratio: 0.5 },
+      free: { desc: '', ratio: 0 },
+    },
+    endpointMap: {},
+    autoGroups: [],
+    priceRate: 1,
+    usdExchangeRate: 1,
+    tokenUnit: 'M' as const,
+  }
+  const [summary] = filterByGroup([row], 'all')
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ModelCard model={summary} onClick={vi.fn()} />
+      <ModelDetailsContent model={summary} {...details} />
+    </QueryClientProvider>
+  )
+  expect(
+    within(screen.getByRole('group', { name: 'Pricing' })).getByText(
+      'Prices vary by group'
+    )
+  ).toBeVisible()
+  expect(screen.getByText('$0.2')).toBeVisible()
+  expect(screen.getByText('$0')).toBeVisible()
+  expect(screen.getByText('$6')).toBeVisible()
+  expect(screen.getByText('$18')).toBeVisible()
+  expect(screen.getByText('$1')).toBeVisible()
+  expect(
+    within(screen.getByRole('banner')).queryByText('Per Request')
+  ).toBeNull()
+  const [selected] = filterByGroup([row], 'premium')
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <ModelCard
+        model={selected}
+        onClick={vi.fn()}
+        selectedGroup='premium'
+        tokenUnit='M'
+      />
+      <ModelDetailsContent model={selected} {...details} />
+    </QueryClientProvider>
+  )
+  expect(screen.queryByText('Prices vary by group')).not.toBeInTheDocument()
+  expect(screen.queryByText('$0.2')).not.toBeInTheDocument()
+  expect(screen.queryByText('$3.0000')).not.toBeInTheDocument()
+  expect(
+    within(screen.getByRole('group', { name: 'Pricing' })).getByText('Input')
+      .parentElement
+  ).toHaveTextContent(/\$6/)
 })

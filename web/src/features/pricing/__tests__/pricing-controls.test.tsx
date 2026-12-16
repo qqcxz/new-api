@@ -25,7 +25,7 @@ import {
   PricingToolbar,
   type PricingToolbarProps,
 } from '../components/pricing-toolbar'
-import { filterByQuotaType } from '../lib/filters'
+import { filterByGroup, filterByQuotaType } from '../lib/filters'
 import type { PricingModel } from '../types'
 
 function toolbarProps(): PricingToolbarProps {
@@ -225,6 +225,51 @@ describe('pricing controls', () => {
       ).toBeVisible()
     }
   )
+
+  it('counts a model once in each available pricing type and respects the selected group', () => {
+    const model: PricingModel = {
+      id: 1,
+      model_name: 'mixed',
+      quota_type: 0,
+      model_ratio: 1,
+      completion_ratio: 1,
+      enable_groups: ['default', 'premium', 'vip'],
+      group_ratio: { default: 0, premium: 0, vip: 0 },
+      group_pricing: {
+        premium: {
+          quota_type: 1,
+          model_price: 2,
+          model_ratio: 0,
+          completion_ratio: 0,
+        },
+        vip: {
+          quota_type: 1,
+          model_price: 3,
+          model_ratio: 0,
+          completion_ratio: 0,
+        },
+      },
+    }
+    const props = { ...toolbarProps(), models: [model] }
+    const view = render(<PricingSidebar {...props} />)
+    const all = filterByGroup([model], 'all')
+    expect(filterByQuotaType(all, 'request')).toHaveLength(1)
+    expect(filterByQuotaType(all, 'token')).toHaveLength(1)
+    expect(
+      screen.getByRole('button', { name: /^Per Request\s*1$/ })
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^Token-based\s*1$/ })
+    ).toBeVisible()
+
+    view.rerender(<PricingSidebar {...props} groupFilter='premium' />)
+    expect(
+      screen.getByRole('button', { name: /^Per Request\s*1$/ })
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^Token-based\s*0$/ })
+    ).toBeVisible()
+  })
 
   it('counts each model once per filter and updates counts when the catalog changes', () => {
     const props = toolbarProps()

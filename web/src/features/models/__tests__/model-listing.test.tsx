@@ -855,3 +855,20 @@ it.each([
     }
   }
 )
+
+it('shows the independent price count alongside the global price', async () => {
+  await renderList([{ ...channel, model_name: 'scoped' }], {
+    pricing: [
+      {
+        model_name: 'scoped',
+        version: 'v1',
+        configured: {},
+        effective: { ModelPrice: 0.25 },
+        group_price_count: 3,
+      },
+    ],
+  })
+  const button = screen.getByRole('button', { name: 'View pricing for scoped' })
+  expect(button).toHaveTextContent('0.25')
+  expect(button).toHaveTextContent('Custom pricing for 3 groups')
+})

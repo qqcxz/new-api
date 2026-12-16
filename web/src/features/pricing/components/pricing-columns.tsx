@@ -74,9 +74,10 @@ export function usePricingColumns(
     {
       accessorKey: 'quota_type',
       header: t('Type'),
-      cell: ({ row }) => (
-        <ModelBillingModeBadge model={row.original} className='-ml-1.5' />
-      ),
+      cell: ({ row }) =>
+        row.original.pricesVary && row.original.group_pricing ? null : (
+          <ModelBillingModeBadge model={row.original} className='-ml-1.5' />
+        ),
       size: 110,
       enableSorting: false,
     },
@@ -89,7 +90,16 @@ export function usePricingColumns(
         <DataTableColumnHeader column={column} title={t('Price')} />
       ),
       cell: ({ row }) => (
-        <ModelPriceCell model={row.original} options={options} />
+        <>
+          {row.original.pricesVary && (
+            <span className='text-primary text-sm font-medium'>
+              {t('Prices vary by group')}
+            </span>
+          )}
+          {!(row.original.pricesVary && row.original.group_pricing) && (
+            <ModelPriceCell model={row.original} options={options} />
+          )}
+        </>
       ),
       size: 180,
       enableSorting: false,
@@ -99,9 +109,10 @@ export function usePricingColumns(
     {
       id: 'cached_price',
       header: t('Cached'),
-      cell: ({ row }) => (
-        <CachedPriceCell model={row.original} options={options} />
-      ),
+      cell: ({ row }) =>
+        row.original.pricesVary && row.original.group_pricing ? null : (
+          <CachedPriceCell model={row.original} options={options} />
+        ),
       size: 110,
       enableSorting: false,
     },

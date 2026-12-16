@@ -28,14 +28,6 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   buildPricingChanges,
@@ -184,11 +176,8 @@ export function RatioSettingsCard({
   const isMobile = useMediaQuery('(max-width: 639px)')
   const updateOption = useUpdateOption()
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [scopeGroup, setScopeGroup] = useState('')
-  const [pendingScope, setPendingScope] = useState<string | null>(null)
-  const [pricingDirty, setPricingDirty] = useState(false)
 
-  const pricingQuery = useModelPricing([], true, scopeGroup)
+  const pricingQuery = useModelPricing()
   const savePricing = useSaveModelPricing()
   const [pricingBaseline, setPricingBaseline] =
     useState<ModelPricingConfig | null>(null)
@@ -197,25 +186,6 @@ export function RatioSettingsCard({
       setPricingBaseline(pricingQuery.data)
     }
   }, [pricingBaseline, pricingQuery.data, pricingQuery.isFetching])
-  const changeScope = (group: string) => {
-    setPricingDirty(false)
-    setPricingBaseline(null)
-    setScopeGroup(group)
-    setPendingScope(null)
-  }
-  const billingGroups = useMemo(() => {
-    try {
-      const parsed = JSON.parse(groupDefaults.GroupRatio) as Record<
-        string,
-        unknown
-      >
-      return Object.keys(parsed).sort((left, right) =>
-        left.localeCompare(right)
-      )
-    } catch {
-      return []
-    }
-  }, [groupDefaults.GroupRatio])
   const modelDefaults = useMemo(
     () =>
       pricingBaseline
@@ -236,17 +206,12 @@ export function RatioSettingsCard({
     mutationFn: async () => {
       if (!pricingBaseline) return
       await savePricing.mutateAsync(
-        pricingBaseline.entries
-          .filter(
-            (entry) => !scopeGroup || Object.keys(entry.configured).length > 0
-          )
-          .map((entry) => ({
-            model_name: entry.model_name,
-            ...(scopeGroup ? { scope_group: scopeGroup } : {}),
-            expected_version: entry.version,
-            pricing: {},
-            reset: true,
-          }))
+        pricingBaseline.entries.map((entry) => ({
+          model_name: entry.model_name,
+          expected_version: entry.version,
+          pricing: {},
+          reset: true,
+        }))
       )
       const refreshed = await pricingQuery.refetch()
       setPricingBaseline(refreshed.data ?? null)
@@ -416,13 +381,11 @@ export function RatioSettingsCard({
         const changes = buildPricingChanges(
           pricingBaseline,
           pricingOptions(modelNormalizedDefaults.current),
-          pricingOptions(normalized),
-          scopeGroup
+          pricingOptions(normalized)
         )
         const visibilityChanged =
-          !scopeGroup &&
           normalized.ExposeRatioEnabled !==
-            modelNormalizedDefaults.current.ExposeRatioEnabled
+          modelNormalizedDefaults.current.ExposeRatioEnabled
         if (!changes.length && !visibilityChanged) {
           toast.info(t('No model price changes to save'))
           return
@@ -443,7 +406,7 @@ export function RatioSettingsCard({
         handleServerError(error)
       }
     },
-    [t, updateOption, pricingBaseline, savePricing, pricingQuery, scopeGroup]
+    [t, updateOption, pricingBaseline, savePricing, pricingQuery]
   )
 
   const saveGroupRatios = useCallback(
@@ -522,39 +485,6 @@ export function RatioSettingsCard({
       if (!pricingBaseline) return <LoadingState />
       return (
         <>
-          <div className='flex flex-wrap items-center gap-3'>
-            <span className='text-sm font-medium'>{t('Pricing scope')}</span>
-            <Select
-              value={scopeGroup ? `group:${scopeGroup}` : '__global__'}
-              disabled={savePricing.isPending || resetMutation.isPending}
-              onValueChange={(value) => {
-                const next = value?.startsWith('group:') ? value.slice(6) : ''
-                if (next === scopeGroup) return
-                if (pricingDirty) setPendingScope(next)
-                else changeScope(next)
-              }}
-            >
-              <SelectTrigger aria-label={t('Pricing scope')}>
-                <SelectValue>
-                  {scopeGroup
-                    ? t('Billing group {{group}}', { group: scopeGroup })
-                    : t('Global pricing')}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value='__global__'>
-                    {t('Global pricing')}
-                  </SelectItem>
-                  {billingGroups.map((group) => (
-                    <SelectItem key={group} value={`group:${group}`}>
-                      {t('Billing group {{group}}', { group })}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
           {savePricing.isError && (
             <Button
               variant='outline'
@@ -569,15 +499,12 @@ export function RatioSettingsCard({
             </Button>
           )}
           <ModelRatioForm
-            key={scopeGroup}
             form={modelForm}
             savedValues={savedModelValues}
             onSave={saveModelRatios}
             onReset={handleResetRatios}
             isSaving={updateOption.isPending || savePricing.isPending}
             isResetting={resetMutation.isPending}
-            onDirtyChange={setPricingDirty}
-            scopeGroup={scopeGroup}
             variant={tab === 'unset-models' ? 'unset' : 'default'}
           />
         </>
@@ -661,29 +588,12 @@ export function RatioSettingsCard({
       )}
 
       <ConfirmDialog
-        open={pendingScope !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingScope(null)
-        }}
-        title={t('Discard unsaved changes?')}
-        desc={t('Your unsaved changes will be lost.')}
-        destructive
-        handleConfirm={() => {
-          if (pendingScope !== null) changeScope(pendingScope)
-        }}
-        confirmText={t('Discard')}
-      />
-      <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title={t('Reset all model prices?')}
-        desc={
-          scopeGroup
-            ? t('Restore global pricing for {{group}}?', { group: scopeGroup })
-            : t(
-                'This will clear custom pricing ratios and revert to upstream defaults.'
-              )
-        }
+        desc={t(
+          'This will clear custom pricing ratios and revert to upstream defaults.'
+        )}
         destructive
         isLoading={resetMutation.isPending}
         handleConfirm={handleConfirmReset}

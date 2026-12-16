@@ -89,8 +89,6 @@ type ModelRatioFormProps = {
   onReset: () => void
   isSaving: boolean
   isResetting: boolean
-  onDirtyChange?: (dirty: boolean) => void
-  scopeGroup?: string
   variant?: 'default' | 'unset'
 }
 
@@ -194,8 +192,6 @@ export const ModelRatioForm = memo(function ModelRatioForm({
   onReset,
   isSaving,
   isResetting,
-  onDirtyChange,
-  scopeGroup = '',
   variant = 'default',
 }: ModelRatioFormProps) {
   const { t } = useTranslation()
@@ -223,10 +219,6 @@ export const ModelRatioForm = memo(function ModelRatioForm({
     changeRows.length > 0 ||
     pendingEditor ||
     exposeRatioEnabled !== savedValues.ExposeRatioEnabled
-
-  useEffect(() => {
-    onDirtyChange?.(hasChanges)
-  }, [hasChanges, onDirtyChange])
 
   const enabledModelsQuery = useQuery({
     queryKey: ['enabled-models'],
@@ -321,39 +313,35 @@ export const ModelRatioForm = memo(function ModelRatioForm({
       <div className='flex min-h-0 flex-1 flex-col gap-6'>
         {!isUnsetVariant && (
           <div className='flex shrink-0 flex-wrap items-center justify-end gap-2'>
-            {!scopeGroup && (
-              <SettingsPageActionsPortal>
-                <FormField
-                  control={form.control}
-                  name='ExposeRatioEnabled'
-                  render={({ field }) => (
-                    <SettingsSwitchItem className='gap-2 py-0'>
-                      <SettingsSwitchContent>
-                        <FormLabel>{t('Expose ratio API')}</FormLabel>
-                        <FormDescription className='sr-only'>
-                          {t(
-                            'Allow clients to query configured prices via `/api/ratio`.'
-                          )}
-                        </FormDescription>
-                      </SettingsSwitchContent>
-                      <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                      <LearnMore
-                        contentProps={{ side: 'bottom', align: 'end' }}
-                      >
+            <SettingsPageActionsPortal>
+              <FormField
+                control={form.control}
+                name='ExposeRatioEnabled'
+                render={({ field }) => (
+                  <SettingsSwitchItem className='gap-2 py-0'>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Expose ratio API')}</FormLabel>
+                      <FormDescription className='sr-only'>
                         {t(
                           'Allow clients to query configured prices via `/api/ratio`.'
                         )}
-                      </LearnMore>
-                    </SettingsSwitchItem>
-                  )}
-                />
-              </SettingsPageActionsPortal>
-            )}
+                      </FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                    <LearnMore contentProps={{ side: 'bottom', align: 'end' }}>
+                      {t(
+                        'Allow clients to query configured prices via `/api/ratio`.'
+                      )}
+                    </LearnMore>
+                  </SettingsSwitchItem>
+                )}
+              />
+            </SettingsPageActionsPortal>
             <FormDirtyIndicator
               isDirty={hasChanges}
               message={
@@ -449,7 +437,6 @@ export const ModelRatioForm = memo(function ModelRatioForm({
           <div className='flex min-h-0 flex-1 flex-col gap-6'>
             <ModelRatioVisualEditor
               ref={visualEditorRef}
-              scopeGroup={scopeGroup}
               savedModelPrice={savedValues.ModelPrice}
               savedModelRatio={savedValues.ModelRatio}
               savedCacheRatio={savedValues.CacheRatio}

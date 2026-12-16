@@ -55,7 +55,26 @@ export type BillingPluginVariant = {
   billing_usage_examples?: BillingUsageExample[]
 }
 
+export type GroupPrice = Pick<
+  PricingModel,
+  | 'quota_type'
+  | 'model_ratio'
+  | 'model_price'
+  | 'completion_ratio'
+  | 'cache_ratio'
+  | 'create_cache_ratio'
+  | 'image_ratio'
+  | 'audio_ratio'
+  | 'audio_completion_ratio'
+  | 'billing_mode'
+  | 'billing_expr'
+  | 'billing_plugin_variants'
+  | 'ordinary_pricing'
+>
+
 export type PricingModel = {
+  group_pricing?: Record<string, GroupPrice>
+  pricesVary?: boolean
   billing_plugin_variants?: BillingPluginVariant[]
   // Requests outside the plugin variants still pay the model-level price.
   ordinary_pricing?: boolean

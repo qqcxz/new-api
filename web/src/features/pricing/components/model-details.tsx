@@ -79,7 +79,13 @@ import {
   type DynamicPriceEntry,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
-import { getAvailableGroups, isTokenBasedModel } from '../lib/model-helpers'
+import {
+  getAvailableGroups,
+  getDisplayGroupRatio,
+  isTokenBasedModel,
+  forBillingGroup,
+  groupPriceSummary,
+} from '../lib/model-helpers'
 import {
   withBasePricing,
   withOrdinaryPricing,
@@ -535,11 +541,13 @@ function ModelBackendProviderSection(props: { model: PricingModel }) {
     )
   }
 
-  cells.push(
-    <CatalogInfoCell key='type' label={t('Type')}>
-      <ModelBillingModeBadge model={model} />
-    </CatalogInfoCell>
-  )
+  if (!(model.pricesVary && model.group_pricing)) {
+    cells.push(
+      <CatalogInfoCell key='type' label={t('Type')}>
+        <ModelBillingModeBadge model={model} />
+      </CatalogInfoCell>
+    )
+  }
 
   if (groups.length > 0) {
     cells.push(
@@ -626,8 +634,14 @@ function ModelHeader(props: { model: PricingModel }) {
         {model.vendor_name && (
           <span className='text-muted-foreground'>{model.vendor_name}</span>
         )}
-        <span className='text-muted-foreground/30'>·</span>
-        <ModelBillingModeBadge model={model} />
+        {!(model.pricesVary && model.group_pricing) && (
+          <>
+            {model.vendor_name && (
+              <span className='text-muted-foreground/30'>·</span>
+            )}
+            <ModelBillingModeBadge model={model} />
+          </>
+        )}
       </div>
       {description && (
         <p className='text-muted-foreground mt-2 text-sm leading-relaxed'>
@@ -653,7 +667,8 @@ function PriceSection(props: {
   const isTokenBased = isTokenBasedModel(props.model)
   const tokenUnitLabel = props.tokenUnit === 'K' ? '1K' : '1M'
   const baseGroupKey = '_base'
-  const baseGroupRatioMap = { [baseGroupKey]: 1 }
+  const multiplier = getDisplayGroupRatio(props.model)
+  const baseGroupRatioMap = { [baseGroupKey]: multiplier }
   const currency = useSystemConfigStore((state) => state.config.currency)
   const billingTime = useBillingTime(props.model.billing_expr)
   const dynamicSummary = useMemo(
@@ -664,7 +679,7 @@ function PriceSection(props: {
         showRechargePrice: props.showRechargePrice,
         priceRate: props.priceRate,
         usdExchangeRate: props.usdExchangeRate,
-        groupRatioMultiplier: 1,
+        groupRatioMultiplier: multiplier,
       }),
     // Currency is read indirectly by the price formatter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -675,6 +690,7 @@ function PriceSection(props: {
       props.priceRate,
       props.usdExchangeRate,
       billingTime,
+      multiplier,
       currency,
     ]
   )
@@ -1016,6 +1032,29 @@ const ORDINARY_PRICING_TAB = '__model__'
 
 function GroupPricingSection(props: GroupPricingSectionProps) {
   const { t } = useTranslation()
+  if (!props.model.group_pricing) return <GroupProviderPrices {...props} />
+  const groups = getAvailableGroups(props.model, props.usableGroup)
+  return (
+    <section className='space-y-3'>
+      <SectionTitle>{t('Pricing by Group')}</SectionTitle>
+      <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
+      {groups.map((group) => (
+        <GroupProviderPrices
+          key={group}
+          {...props}
+          model={forBillingGroup(props.model, group)}
+          autoGroups={[]}
+          hideTitle
+        />
+      ))}
+    </section>
+  )
+}
+
+function GroupProviderPrices(
+  props: GroupPricingSectionProps & { hideTitle?: boolean }
+) {
+  const { t } = useTranslation()
   const variants = props.model.billing_plugin_variants
   if (!variants?.length) {
     return <ProviderGroupPricingSection {...props} />
@@ -1023,7 +1062,7 @@ function GroupPricingSection(props: GroupPricingSectionProps) {
   const ordinary = props.model.ordinary_pricing
   return (
     <section>
-      <SectionTitle>{t('Pricing by Group')}</SectionTitle>
+      {!props.hideTitle && <SectionTitle>{t('Pricing by Group')}</SectionTitle>}
       <Tabs
         key={props.model.model_name}
         defaultValue={ordinary ? ORDINARY_PRICING_TAB : variants[0].plugin_key}
@@ -1203,7 +1242,7 @@ function ProviderGroupPricingSection(
     })
     const formattedPricesByGroup = new Map(
       availableGroups.map((group) => {
-        const ratio = props.groupRatio[group] || 1
+        const ratio = props.groupRatio[group] ?? 1
         return [
           group,
           getDynamicFormattedPricesByTier(dynamicTiers, {
@@ -1227,7 +1266,7 @@ function ProviderGroupPricingSection(
         <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
         <div className='space-y-3'>
           {availableGroups.map((group) => {
-            const ratio = props.groupRatio[group] || 1
+            const ratio = props.groupRatio[group] ?? 1
             const formattedPricesByTier =
               formattedPricesByGroup.get(group) ??
               new Map<DynamicPricingTier, Map<string, string>>()
@@ -1433,7 +1472,7 @@ function ProviderGroupPricingSection(
             header: t('Ratio'),
             className: thClass,
             cellClassName: 'text-muted-foreground py-2.5 font-mono',
-            cell: (group) => `${props.groupRatio[group] || 1}x`,
+            cell: (group) => `${props.groupRatio[group] ?? 1}x`,
           },
           ...(isTokenBased
             ? [
@@ -1510,7 +1549,8 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const showRechargePrice = props.showRechargePrice ?? false
   // The group pricing tabs list a model-level base price beside the plugin
   // prices.
-  const baseModel = useMemo(() => withBasePricing(props.model), [props.model])
+  const summary = useMemo(() => groupPriceSummary(props.model), [props.model])
+  const baseModel = useMemo(() => withBasePricing(summary), [summary])
 
   const isDynamic =
     baseModel.billing_mode === 'tiered_expr' && Boolean(baseModel.billing_expr)
@@ -1527,7 +1567,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
 
   return (
     <div className='@container/details space-y-4'>
-      <ModelHeader model={props.model} />
+      <ModelHeader model={summary} />
 
       <Tabs defaultValue='overview' className='gap-4'>
         <TabsList className='bg-muted/60 grid w-full grid-cols-3 gap-1 rounded-lg p-1 group-data-horizontal/tabs:h-auto'>
@@ -1551,7 +1591,12 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
 
           <section className='bg-card/60 space-y-5 rounded-xl border p-4 shadow-sm'>
             <SectionTitle>{t('Pricing')}</SectionTitle>
-            {showBasePrices && (
+            {summary.pricesVary && (
+              <p className='text-primary text-sm'>
+                {t('Prices vary by group')}
+              </p>
+            )}
+            {!summary.pricesVary && showBasePrices && (
               <PriceSection
                 model={baseModel}
                 priceRate={props.priceRate}
@@ -1560,12 +1605,13 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
                 showRechargePrice={showRechargePrice}
               />
             )}
-            {isDynamic && !simpleTaskPricing && (
+            {!summary.pricesVary && isDynamic && !simpleTaskPricing && (
               <DynamicPricingBreakdown
                 modelName={baseModel.model_name}
                 billingExpr={baseModel.billing_expr}
                 usageSchema={baseModel.billing_usage_schema}
                 taskPriceOptions={{
+                  groupRatioMultiplier: getDisplayGroupRatio(baseModel),
                   showRechargePrice,
                   priceRate: props.priceRate,
                   usdExchangeRate: props.usdExchangeRate,
@@ -1584,7 +1630,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
             />
           </section>
 
-          <ModelBackendDetailsSection model={props.model} />
+          <ModelBackendDetailsSection model={summary} />
         </TabsContent>
 
         <TabsContent value='performance' className='outline-none'>
@@ -1657,8 +1703,13 @@ export function ModelDetails() {
 
   const model = useMemo(() => {
     if (!models || !modelId) return null
-    return models.find((m) => m.model_name === modelId) || null
-  }, [models, modelId])
+    const match = models.find((m) => m.model_name === modelId)
+    if (!match) return null
+    if (search.group && match.enable_groups.includes(search.group)) {
+      return forBillingGroup(match, search.group)
+    }
+    return groupPriceSummary(match)
+  }, [models, modelId, search.group])
 
   const handleBack = () => {
     navigate({ to: '/pricing', search })

@@ -333,19 +333,28 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           aria-label={t('Pricing')}
           className='mt-auto flex min-w-0 flex-col gap-1.5'
         >
-          <ModelBillingModeBadge model={props.model} appearance='caption' />
-          {dynamicSummary?.providerCount && (
-            <span className='text-muted-foreground text-xs break-words'>
-              {t('{{count}} providers', {
-                count: dynamicSummary.providerCount,
-              })}
-              {dynamicSummary.hasUnconfiguredProviders &&
-                ` · ${t('Not configured for some providers')}`}
+          {props.model.pricesVary && (
+            <span className='text-primary text-sm font-medium'>
+              {t('Prices vary by group')}
             </span>
           )}
-          <div className='grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-x-3 gap-y-2'>
-            {priceSummary}
-          </div>
+          {!(props.model.pricesVary && props.model.group_pricing) && (
+            <>
+              <ModelBillingModeBadge model={props.model} appearance='caption' />
+              {dynamicSummary?.providerCount && (
+                <span className='text-muted-foreground text-xs break-words'>
+                  {t('{{count}} providers', {
+                    count: dynamicSummary.providerCount,
+                  })}
+                  {dynamicSummary.hasUnconfiguredProviders &&
+                    ` · ${t('Not configured for some providers')}`}
+                </span>
+              )}
+              <div className='grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-x-3 gap-y-2'>
+                {priceSummary}
+              </div>
+            </>
+          )}
         </div>
         {(groups.length > 0 || endpoints.length > 0) && (
           <dl

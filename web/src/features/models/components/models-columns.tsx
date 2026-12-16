@@ -36,7 +36,7 @@ import {
 } from '@/features/model-pricing/api'
 import { modelPricingDisplay } from '@/features/model-pricing/pricing'
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
-import { formatTimestampToDate } from '@/lib/format'
+import { formatNumber, formatTimestampToDate } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { getNameRuleConfig } from '../constants'
@@ -179,7 +179,7 @@ export function useModelsColumns(
           return (
             <Button
               variant='ghost'
-              className='h-auto w-full max-w-full min-w-0 justify-start px-0 py-1 text-left font-normal hover:bg-transparent'
+              className='h-auto w-full max-w-full min-w-0 flex-col items-start justify-start px-0 py-1 text-left font-normal hover:bg-transparent'
               aria-label={t('View pricing for {{model}}', {
                 model: row.original.model_name,
               })}
@@ -198,6 +198,13 @@ export function useModelsColumns(
                 options={{ tokenUnit: 'M' }}
                 showExpression={false}
               />
+              {!!entry?.group_price_count && (
+                <span className='text-muted-foreground text-xs'>
+                  {t('Custom pricing for {{groups}} groups', {
+                    groups: formatNumber(entry.group_price_count),
+                  })}
+                </span>
+              )}
             </Button>
           )
         },

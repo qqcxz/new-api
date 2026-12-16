@@ -37,7 +37,7 @@ import {
   getEndpointTypeLabels,
   getQuotaTypeLabels,
 } from '../constants'
-import { getModelQuotaType, parseTags } from '../lib/filters'
+import { filterByGroup, getModelQuotaTypes, parseTags } from '../lib/filters'
 import type { PricingModel, PricingVendor } from '../types'
 
 type FilterOption = {
@@ -171,11 +171,16 @@ export const PricingSidebar = memo(function PricingSidebar(
       for (const endpoint of new Set(model.supported_endpoint_types ?? [])) {
         endpoints.set(endpoint, (endpoints.get(endpoint) ?? 0) + 1)
       }
-      const quotaType = getModelQuotaType(model)
-      if (quotaType) quotas[quotaType]++
     }
-    return { vendors, tags, endpoints, quotas }
-  }, [props.models])
+    const pricedModels =
+      props.groupFilter === FILTER_ALL
+        ? props.models
+        : filterByGroup(props.models, props.groupFilter)
+    for (const model of pricedModels) {
+      for (const type of getModelQuotaTypes(model)) quotas[type]++
+    }
+    return { vendors, tags, endpoints, quotas, total: pricedModels.length }
+  }, [props.models, props.groupFilter])
   const quotaTypeLabels = getQuotaTypeLabels(t)
   const endpointTypeLabels = getEndpointTypeLabels(t)
 
@@ -211,7 +216,7 @@ export const PricingSidebar = memo(function PricingSidebar(
     {
       value: QUOTA_TYPES.ALL,
       label: quotaTypeLabels[QUOTA_TYPES.ALL],
-      count: props.models.length,
+      count: counts.total,
     },
     {
       value: QUOTA_TYPES.TOKEN,

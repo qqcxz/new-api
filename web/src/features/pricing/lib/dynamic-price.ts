@@ -195,32 +195,22 @@ export function getDynamicDisplayGroupRatio(
   return getDisplayGroupRatio(model, selectedGroup)
 }
 
-function applyRechargeRate(
-  price: number,
-  showWithRecharge: boolean,
-  priceRate: number,
-  usdExchangeRate: number
+export function getDynamicDisplayPrice(
+  value: number,
+  options: Partial<DynamicPriceOptions> = {}
 ): number {
-  if (!showWithRecharge) return price
-  return (price * priceRate) / usdExchangeRate
+  const price = value * (options.groupRatioMultiplier ?? 1)
+  if (!options.showRechargePrice) return price
+  return (price * (options.priceRate ?? 1)) / (options.usdExchangeRate ?? 1)
 }
 
 export function formatDynamicUnitPrice(
   valuePerMillionTokens: number,
   options: DynamicPriceOptions
 ): string {
-  const groupRatio = options.groupRatioMultiplier ?? 1
-  const priceRate = options.priceRate ?? 1
-  const usdExchangeRate = options.usdExchangeRate ?? 1
-  const priceUSD =
-    (valuePerMillionTokens * groupRatio) /
+  const displayPrice =
+    getDynamicDisplayPrice(valuePerMillionTokens, options) /
     TOKEN_UNIT_DIVISORS[options.tokenUnit]
-  const displayPrice = applyRechargeRate(
-    priceUSD,
-    options.showRechargePrice ?? false,
-    priceRate,
-    usdExchangeRate
-  )
 
   return formatBillingCurrencyFromUSD(displayPrice, {
     showSymbol: options.showCurrencySymbol ?? true,
@@ -234,16 +224,7 @@ export function formatTaskUsageUnitPrice(
   valuePerUnit: number,
   options: DynamicPriceOptions
 ): string {
-  const groupRatio = options.groupRatioMultiplier ?? 1
-  const priceRate = options.priceRate ?? 1
-  const usdExchangeRate = options.usdExchangeRate ?? 1
-  const priceUSD = valuePerUnit * groupRatio
-  const displayPrice = applyRechargeRate(
-    priceUSD,
-    options.showRechargePrice ?? false,
-    priceRate,
-    usdExchangeRate
-  )
+  const displayPrice = getDynamicDisplayPrice(valuePerUnit, options)
 
   return formatBillingCurrencyFromUSD(displayPrice, {
     showSymbol: options.showCurrencySymbol ?? true,

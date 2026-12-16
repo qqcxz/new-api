@@ -24,6 +24,14 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { DynamicPricingBreakdown } from '@/features/pricing/components/dynamic-pricing-breakdown'
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
 import { isDynamicPricingModel } from '@/features/pricing/lib/dynamic-price'
@@ -40,6 +48,7 @@ import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
+  changedPricingValues,
   useCanEditModelPricing,
   useModelPricing,
   useSaveModelPricing,
@@ -62,13 +71,32 @@ export function ModelPricingPanel(props: {
     (state) => state.currency
   )
   const canEdit = useCanEditModelPricing()
-  const query = useModelPricing([props.modelName], Boolean(props.modelName))
+  const [scopeGroup, setScopeGroup] = useState('')
+  const [pendingScope, setPendingScope] = useState<string | null>(null)
+  const [pricingDirty, setPricingDirty] = useState(false)
+  const query = useModelPricing(
+    [props.modelName],
+    Boolean(props.modelName),
+    scopeGroup
+  )
+  const billingGroups = query.data?.billing_groups ?? []
   const save = useSaveModelPricing()
+  const [saving, setSaving] = useState(false)
+  const busy = saving || (save.isError && query.isFetching)
   const [entry, setEntry] = useState<ModelPricingEntry | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const editor = useRef<ModelPricingEditorPanelHandle>(null)
+  const changeScope = (next: string) => {
+    setScopeGroup(next)
+    setEntry(null)
+    setPendingScope(null)
+    setPricingDirty(false)
+    props.onDirtyChange?.(false)
+    save.reset()
+  }
   const editData = useMemo(() => {
     if (!entry) return null
+    if (scopeGroup) return pricingRow(entry.model_name, entry.effective)
     const values = { ...entry.configured }
     if (entry.effective['billing_setting.billing_mode'] === 'tiered_expr') {
       values['billing_setting.billing_mode'] = 'tiered_expr'
@@ -76,31 +104,51 @@ export function ModelPricingPanel(props: {
         entry.effective['billing_setting.billing_expr']
     }
     return pricingRow(entry.model_name, values)
-  }, [entry])
+  }, [entry, scopeGroup])
 
   useEffect(() => {
     const loaded = query.data?.entries.find(
       (item) => item.model_name === props.modelName
     )
-    if (loaded && (!entry || entry.model_name !== props.modelName)) {
+    if (
+      !query.isFetching &&
+      loaded &&
+      (!entry || entry.model_name !== props.modelName)
+    ) {
       setEntry(loaded)
     }
-  }, [query.data, entry, props.modelName])
+  }, [query.data, query.isFetching, entry, props.modelName])
 
   const persist = async (reset = false) => {
-    if (!entry) return
+    if (!entry || !editData || busy) return
+    setSaving(true)
     try {
       const draft = reset ? null : await editor.current?.commitDraft()
       if (!reset && !draft) return
+      let pricing = draft ? pricingFromDraft(draft) : {}
+      if (scopeGroup && draft) {
+        const changes = changedPricingValues(
+          entry.configured,
+          pricingFromDraft(editData),
+          pricing,
+          scopeGroup
+        )
+        if (!changes) {
+          toast.info(t('No model price changes to save'))
+          return
+        }
+        pricing = changes
+      }
       await save.mutateAsync([
         {
           model_name: entry.model_name,
+          ...(scopeGroup ? { scope_group: scopeGroup } : {}),
           expected_version: entry.version,
-          pricing: draft ? pricingFromDraft(draft) : {},
+          pricing,
           reset,
         },
       ])
-      const refreshed = await query.refetch()
+      const refreshed = await query.refetch({ throwOnError: true })
       setEntry(
         refreshed.data?.entries.find(
           (item) => item.model_name === props.modelName
@@ -110,6 +158,8 @@ export function ModelPricingPanel(props: {
       toast.success(t('Model pricing saved'))
     } catch (error) {
       handleServerError(error)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -157,35 +207,95 @@ export function ModelPricingPanel(props: {
       row.value !== t('Empty')
   )
 
+  const configured = Object.keys(entry.configured).length > 0
+  let status = configured
+    ? t('Stored configuration with effective defaults')
+    : t('Using built-in or default pricing')
+  if (scopeGroup) {
+    status = configured
+      ? t('Group-specific pricing')
+      : t('Inherited global pricing')
+  }
+  const resetTitle = scopeGroup
+    ? t('Restore global pricing')
+    : t('Restore default pricing')
   return (
     <div className='flex min-h-0 min-w-0 flex-1 flex-col gap-3'>
+      <div className='flex flex-wrap items-center gap-3'>
+        <span className='text-sm font-medium'>{t('Pricing scope')}</span>
+        <Select
+          value={scopeGroup ? `group:${scopeGroup}` : '__global__'}
+          disabled={busy}
+          onValueChange={(value) => {
+            const next = value?.startsWith('group:') ? value.slice(6) : ''
+            if (next === scopeGroup) return
+            if (pricingDirty) setPendingScope(next)
+            else changeScope(next)
+          }}
+        >
+          <SelectTrigger
+            className='max-w-full min-w-0'
+            aria-label={t('Pricing scope')}
+          >
+            <SelectValue>
+              {scopeGroup
+                ? t('Billing group {{group}}', { group: scopeGroup })
+                : t('Global pricing')}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value='__global__'>{t('Global pricing')}</SelectItem>
+              {billingGroups.map((group) => (
+                <SelectItem key={group} value={`group:${group}`}>
+                  {t('Billing group {{group}}', { group })}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </div>
+      <ConfirmDialog
+        open={pendingScope !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingScope(null)
+        }}
+        title={t('Discard unsaved changes?')}
+        desc={t('Your unsaved changes will be lost.')}
+        destructive
+        handleConfirm={() => {
+          if (pendingScope !== null) changeScope(pendingScope)
+        }}
+        confirmText={t('Discard')}
+      />
+
       <ModelPricingEditorPanel
+        key={JSON.stringify([entry.model_name, scopeGroup, entry.version])}
         embedded
         ref={editor}
         editData={editData}
         usageSchema={entry.usage_schema}
         pluginVariants={entry.plugin_variants}
-        onDirtyChange={props.onDirtyChange}
+        onDirtyChange={(dirty) => {
+          setPricingDirty(dirty)
+          props.onDirtyChange?.(dirty)
+        }}
         onSave={() => persist()}
-        isSaving={save.isPending}
+        isSaving={busy}
         className='rounded-none border-0'
         scrollHeader={
           <>
             <div className='flex flex-wrap items-center justify-between gap-2'>
               <div className='min-w-0 flex-1 break-words'>
-                <p className='text-muted-foreground text-xs'>
-                  {Object.keys(entry.configured).length
-                    ? t('Stored configuration with effective defaults')
-                    : t('Using built-in or default pricing')}
-                </p>
+                <p className='text-muted-foreground text-xs'>{status}</p>
               </div>
               <Button
                 variant='outline'
                 size='sm'
                 onClick={() => setResetOpen(true)}
-                disabled={save.isPending}
+                disabled={busy || (!!scopeGroup && !configured)}
               >
-                {t('Restore default pricing')}
+                {resetTitle}
               </Button>
             </div>
             <section
@@ -238,8 +348,10 @@ export function ModelPricingPanel(props: {
                 <Button
                   variant='outline'
                   size='sm'
+                  disabled={busy}
                   onClick={async () => {
                     const refreshed = await query.refetch()
+                    if (refreshed.isError) return
                     const loaded = refreshed.data?.entries.find(
                       (item) => item.model_name === props.modelName
                     )
@@ -259,12 +371,18 @@ export function ModelPricingPanel(props: {
       <ConfirmDialog
         open={resetOpen}
         onOpenChange={setResetOpen}
-        title={t('Restore default pricing')}
-        desc={t(
-          'Remove this model’s custom pricing and use the built-in defaults. A model without a default may become unpriced.'
-        )}
-        confirmText={t('Restore defaults')}
-        isLoading={save.isPending}
+        title={resetTitle}
+        desc={
+          scopeGroup
+            ? t('Restore global pricing for {{group}}?', { group: scopeGroup })
+            : t(
+                'Remove this model’s custom pricing and use the built-in defaults. A model without a default may become unpriced.'
+              )
+        }
+        confirmText={
+          scopeGroup ? t('Restore global pricing') : t('Restore defaults')
+        }
+        isLoading={saving}
         handleConfirm={() => void persist(true)}
       />
     </div>

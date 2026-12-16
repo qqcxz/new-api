@@ -35,7 +35,12 @@ import {
   hasTaskUsageSchema,
   isUnconfiguredTaskUsageModel,
 } from './dynamic-price'
-import { isTokenBasedModel } from './model-helpers'
+import {
+  isTokenBasedModel,
+  forBillingGroup,
+  groupPriceSummary,
+  getDisplayGroupRatio,
+} from './model-helpers'
 import { withBasePricing } from './plugin-pricing'
 import { calculateTokenPrice } from './price'
 
@@ -80,8 +85,10 @@ export function filterByGroup(
   models: PricingModel[],
   group: string
 ): PricingModel[] {
-  if (group === FILTER_ALL) return models
-  return models.filter((m) => m.enable_groups?.includes(group))
+  if (group === FILTER_ALL) return models.map(groupPriceSummary)
+  return models
+    .filter((m) => m.enable_groups?.includes(group))
+    .map((m) => forBillingGroup(m, group))
 }
 
 /** Pricing category of the active configuration, shared by filters and counts. */
@@ -118,15 +125,32 @@ export function getModelQuotaType(
   return undefined
 }
 
-/**
- * Filter models by quota type
- */
+// A model can be priced in more than one unit across its visible groups.
+export function getModelQuotaTypes(model: PricingModel) {
+  const types = new Set<Exclude<QuotaTypeOption, 'all'>>()
+  if (model.group_pricing && model.enable_groups.length) {
+    for (const group of model.enable_groups) {
+      const type = getModelQuotaType(forBillingGroup(model, group))
+      if (type) types.add(type)
+    }
+  } else {
+    const type = getModelQuotaType(model)
+    if (type) types.add(type)
+  }
+  return types
+}
+
 export function filterByQuotaType(
   models: PricingModel[],
   quotaType: string
 ): PricingModel[] {
   if (quotaType === QUOTA_TYPES.ALL) return models
-  return models.filter((model) => getModelQuotaType(model) === quotaType)
+  return models.filter((model) => {
+    for (const type of getModelQuotaTypes(model)) {
+      if (type === quotaType) return true
+    }
+    return false
+  })
 }
 
 /**
@@ -223,7 +247,23 @@ export function sortModels(
   if (priceSort) {
     // Extracting the price parses the billing expression, so compute once
     const price = new Map(
-      sorted.map((m) => [m, getSortPrice(m, priceSort.kind)])
+      sorted.map((m) => {
+        const variants =
+          m.pricesVary && m.group_pricing
+            ? m.enable_groups.map((g) => forBillingGroup(m, g))
+            : [m]
+        let best: number | undefined
+        for (const variant of variants) {
+          const base = getSortPrice(variant, priceSort.kind)
+          if (base !== undefined) {
+            best = Math.min(
+              best ?? Infinity,
+              base * getDisplayGroupRatio(variant)
+            )
+          }
+        }
+        return [m, best] as const
+      })
     )
     // Models without this kind of price stay last in both directions
     sorted.sort((a, b) => {

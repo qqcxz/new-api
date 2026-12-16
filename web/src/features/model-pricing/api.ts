@@ -65,6 +65,7 @@ export type ModelPricingPluginVariant = {
 }
 
 export type ModelPricingEntry = ModelPricingDescription & {
+  group_price_count?: number
   plugin_variants?: ModelPricingPluginVariant[]
   model_name: string
   version: string
@@ -73,6 +74,7 @@ export type ModelPricingEntry = ModelPricingDescription & {
 }
 
 export type ModelPricingConfig = {
+  billing_groups?: string[]
   entries: ModelPricingEntry[]
   options: PricingOptions
   empty_version: string
@@ -134,7 +136,10 @@ export async function getModelPricing(
   const params = new URLSearchParams()
   for (const name of names) params.append('model', name)
   if (group) params.set('group', group)
-  const res = await api.get('/api/option/model_pricing', { params })
+  const res = await api.get('/api/option/model_pricing', {
+    params,
+    disableDuplicate: true,
+  })
   if (!res.data.success) {
     throw createServerError(res.data, t('Failed to load model pricing'))
   }
@@ -198,54 +203,14 @@ export function buildPricingChanges(
   for (const name of new Set([...previous.keys(), ...next.keys()])) {
     const oldValues = previous.get(name) ?? {}
     const newValues = next.get(name) ?? {}
-    const dirty = PRICING_KEYS.filter((key) =>
-      key === 'billing_setting.plugin_billing_expr'
-        ? !pluginExpressionsEqual(oldValues[key], newValues[key])
-        : oldValues[key] !== newValues[key]
-    )
-    if (!dirty.length) continue
     const entry = entries.get(name)
-    const pricing = { ...entry?.configured }
-    for (const key of dirty) {
-      delete pricing[key]
-      if (scopeGroup && key === 'billing_setting.plugin_billing_expr') {
-        const overrides = Object.fromEntries(
-          Object.entries(newValues[key] ?? {}).filter(
-            ([plugin, expr]) =>
-              expr !== oldValues[key]?.[plugin] ||
-              entry?.configured[key]?.[plugin] !== undefined
-          )
-        )
-        if (Object.keys(overrides).length) pricing[key] = overrides
-        continue
-      }
-      if (newValues[key] !== undefined) {
-        Object.assign(pricing, { [key]: newValues[key] })
-      }
-    }
-    const modeChanged = dirty.includes('billing_setting.billing_mode')
-    if (
-      newValues['billing_setting.billing_mode'] === 'tiered_expr' &&
-      (!scopeGroup ||
-        modeChanged ||
-        dirty.includes('billing_setting.billing_expr'))
-    ) {
-      pricing['billing_setting.billing_mode'] = 'tiered_expr'
-      pricing['billing_setting.billing_expr'] =
-        newValues['billing_setting.billing_expr']
-    }
-    // Switching units can reactivate a retained price without changing its value.
-    if (
-      scopeGroup &&
-      newValues['billing_setting.billing_mode'] !== 'tiered_expr' &&
-      (modeChanged || dirty.includes('ModelPrice'))
-    ) {
-      if (newValues.ModelPrice !== undefined) {
-        pricing.ModelPrice = newValues.ModelPrice
-      } else if (newValues.ModelRatio !== undefined) {
-        pricing.ModelRatio = newValues.ModelRatio
-      }
-    }
+    const pricing = changedPricingValues(
+      entry?.configured ?? {},
+      oldValues,
+      newValues,
+      scopeGroup
+    )
+    if (!pricing) continue
     changes.push({
       model_name: name,
       ...(scopeGroup ? { scope_group: scopeGroup } : {}),
@@ -254,4 +219,61 @@ export function buildPricingChanges(
     })
   }
   return changes
+}
+
+// Keep inherited fields live when a group edits only part of a model's price.
+export function changedPricingValues(
+  configured: PricingValues,
+  oldValues: PricingValues,
+  newValues: PricingValues,
+  scopeGroup: string
+): PricingValues | undefined {
+  const dirty = PRICING_KEYS.filter((key) =>
+    key === 'billing_setting.plugin_billing_expr'
+      ? !pluginExpressionsEqual(oldValues[key], newValues[key])
+      : oldValues[key] !== newValues[key]
+  )
+  if (!dirty.length) return undefined
+  const pricing = { ...configured }
+  for (const key of dirty) {
+    delete pricing[key]
+    if (scopeGroup && key === 'billing_setting.plugin_billing_expr') {
+      const overrides = Object.fromEntries(
+        Object.entries(newValues[key] ?? {}).filter(
+          ([plugin, expr]) =>
+            expr !== oldValues[key]?.[plugin] ||
+            configured[key]?.[plugin] !== undefined
+        )
+      )
+      if (Object.keys(overrides).length) pricing[key] = overrides
+      continue
+    }
+    if (newValues[key] !== undefined) {
+      Object.assign(pricing, { [key]: newValues[key] })
+    }
+  }
+  const modeChanged = dirty.includes('billing_setting.billing_mode')
+  if (
+    newValues['billing_setting.billing_mode'] === 'tiered_expr' &&
+    (!scopeGroup ||
+      modeChanged ||
+      dirty.includes('billing_setting.billing_expr'))
+  ) {
+    pricing['billing_setting.billing_mode'] = 'tiered_expr'
+    pricing['billing_setting.billing_expr'] =
+      newValues['billing_setting.billing_expr']
+  }
+  // Switching units can reactivate a retained price without changing its value.
+  if (
+    scopeGroup &&
+    newValues['billing_setting.billing_mode'] !== 'tiered_expr' &&
+    (modeChanged || dirty.includes('ModelPrice'))
+  ) {
+    if (newValues.ModelPrice !== undefined) {
+      pricing.ModelPrice = newValues.ModelPrice
+    } else if (newValues.ModelRatio !== undefined) {
+      pricing.ModelRatio = newValues.ModelRatio
+    }
+  }
+  return pricing
 }

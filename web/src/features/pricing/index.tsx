@@ -35,6 +35,7 @@ import {
 import { EXCLUDED_GROUPS, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
+import { filterByGroup } from './lib/filters'
 
 export function Pricing() {
   const { t } = useTranslation()
@@ -88,15 +89,10 @@ export function Pricing() {
     setSelectedModelName(modelName)
   }, [])
 
-  const selectedModel = useMemo(
-    () =>
-      selectedModelName
-        ? (models || []).find(
-            (model) => model.model_name === selectedModelName
-          ) || null
-        : null,
-    [models, selectedModelName]
-  )
+  const selectedModel = useMemo(() => {
+    const model = models.find((m) => m.model_name === selectedModelName)
+    return model ? filterByGroup([model], groupFilter)[0] : undefined
+  }, [models, selectedModelName, groupFilter])
 
   const availableGroups = useMemo(
     () =>

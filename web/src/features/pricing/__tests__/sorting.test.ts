@@ -22,7 +22,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { SORT_OPTIONS } from '../constants'
 import { useFilters } from '../hooks/use-filters'
-import { compareModelUsage, sortModels } from '../lib/filters'
+import { compareModelUsage, sortModels, filterByGroup } from '../lib/filters'
 import type { ModelOrder, PricingModel } from '../types'
 
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -236,4 +236,28 @@ describe('model order sorting', () => {
       'Zeta',
     ])
   })
+})
+
+test('a group can replace a global expression with a fixed price before sorting', () => {
+  const rows = [
+    pricingModel('custom', {
+      billing_mode: 'tiered_expr',
+      billing_expr: 'tier("x",p * 1)',
+      group_pricing: {
+        default: {
+          quota_type: 1,
+          model_price: 0,
+          model_ratio: 0,
+          completion_ratio: 0,
+        },
+      },
+    }),
+    pricingModel('global', { quota_type: 1, model_price: 0.1 }),
+  ]
+  const scoped = filterByGroup(rows, 'default')
+  expect(scoped[0].billing_expr).toBeUndefined()
+  expect(
+    sortModels(scoped, SORT_OPTIONS.REQUEST_PRICE_HIGH).map((m) => m.model_name)
+  ).toEqual(['global', 'custom'])
+  expect(rows[0].billing_expr).toBeDefined()
 })
