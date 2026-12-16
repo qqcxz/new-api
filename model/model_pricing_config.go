@@ -35,11 +35,12 @@ type ModelPricingChange struct {
 
 type ModelPricingEntry struct {
 	ModelPricingDescription
-	PluginVariants []ModelPricingPluginVariant          `json:"plugin_variants,omitempty"`
-	ModelName      string                               `json:"model_name"`
-	Version        string                               `json:"version"`
-	Configured     PricingValues                        `json:"configured"`
-	UsageSchema    map[string]jsplugin.UsageFieldSchema `json:"usage_schema,omitempty"`
+	GroupPriceCount int                                  `json:"group_price_count,omitempty"`
+	PluginVariants  []ModelPricingPluginVariant          `json:"plugin_variants,omitempty"`
+	ModelName       string                               `json:"model_name"`
+	Version         string                               `json:"version"`
+	Configured      PricingValues                        `json:"configured"`
+	UsageSchema     map[string]jsplugin.UsageFieldSchema `json:"usage_schema,omitempty"`
 }
 
 type ModelPricingPluginVariant struct {
@@ -58,9 +59,10 @@ type ModelPricingPluginVariant struct {
 }
 
 type ModelPricingSnapshot struct {
-	Entries      []ModelPricingEntry `json:"entries"`
-	Options      map[string]string   `json:"options"`
-	EmptyVersion string              `json:"empty_version"`
+	BillingGroups []string            `json:"billing_groups,omitempty"`
+	Entries       []ModelPricingEntry `json:"entries"`
+	Options       map[string]string   `json:"options"`
+	EmptyVersion  string              `json:"empty_version"`
 }
 
 var ErrModelPricingConflict = errors.New("model pricing changed; reload before saving")
@@ -298,12 +300,12 @@ func GetModelPricingSnapshot(names []string, scopeGroup ...string) (*ModelPricin
 	if len(scopeGroup) > 0 {
 		group = scopeGroup[0]
 	}
+	groups, err := readGroupModelPricing(DB)
+	if err != nil {
+		return nil, err
+	}
 	var groupModels map[string]PricingValues
 	if group != "" {
-		groups, err := readGroupModelPricing(DB)
-		if err != nil {
-			return nil, err
-		}
 		groupModels = groups[group]
 		for name, overrides := range groupModels {
 			merged := mergedGroupPricing(name, modelPricingValues(values, name), overrides)
@@ -338,6 +340,10 @@ func GetModelPricingSnapshot(names []string, scopeGroup ...string) (*ModelPricin
 	}
 	sort.Strings(names)
 	result := &ModelPricingSnapshot{Entries: make([]ModelPricingEntry, 0, len(names)), Options: make(map[string]string), EmptyVersion: ModelPricingVersion(PricingValues{})}
+	for key := range ratio_setting.GetGroupRatioCopy() {
+		result.BillingGroups = append(result.BillingGroups, key)
+	}
+	sort.Strings(result.BillingGroups)
 	generation := jsplugin.DefaultRegistry.Generation()
 	for _, name := range names {
 		combined := modelPricingValues(values, name)
@@ -352,6 +358,11 @@ func GetModelPricingSnapshot(names []string, scopeGroup ...string) (*ModelPricin
 		}
 		entry := ModelPricingEntry{ModelName: name, Version: ModelPricingVersion(configured), Configured: configured,
 			ModelPricingDescription: ModelPricingDescription{Effective: effective}}
+		for _, key := range result.BillingGroups {
+			if len(groups[key][name]) > 0 {
+				entry.GroupPriceCount++
+			}
+		}
 		entry.CacheWriteMode = ResolveCacheWriteMode(name, combined)
 		entry.BillingDetails = ResolveLegacyBillingDetails(name, entry.Effective, combined)
 		if plugin, ok := generation.GetByModel(name); ok {

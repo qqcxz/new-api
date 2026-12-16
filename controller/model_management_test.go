@@ -15,9 +15,12 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
@@ -117,6 +120,8 @@ func TestGroupScopedModelPricingSnapshotAndReset(t *testing.T) {
 				"group_ratio_setting.group_model_pricing": `{}`,
 			}))
 			name := "group-scope-regression-model"
+			require.NoError(t, (&model.Channel{Name: "Scoped", Models: name, Group: "premium,default", Type: 1, Status: common.ChannelStatusEnabled}).Insert())
+			t.Cleanup(model.InvalidatePricingCache)
 			globalBefore, err := model.GetModelPricingSnapshot([]string{name})
 			require.NoError(t, err)
 			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{
@@ -157,6 +162,13 @@ func TestGroupScopedModelPricingSnapshotAndReset(t *testing.T) {
 			expr, ok := billing_setting.GroupBillingExpr(scoped, name)
 			require.True(t, ok)
 			assert.Equal(t, "p * 2", expr)
+			square := filterPricingByUsableGroups(model.GetPricing(), map[string]string{"premium": "premium"})
+			require.Len(t, square, 1)
+			require.Equal(t, "p * 2", square[0].GroupPricing["premium"].BillingExpr)
+			restricted, err := common.Marshal(filterPricingByUsableGroups(model.GetPricing(), map[string]string{"default": "default"}))
+			require.NoError(t, err)
+			assert.NotContains(t, string(restricted), "premium")
+			assert.NotContains(t, string(restricted), "p * 2")
 			require.ErrorIs(t, model.UpdateModelPricing([]model.ModelPricingChange{change}), model.ErrModelPricingConflict)
 
 			// Another node may have a stale runtime cache after a save. Reloading
@@ -1800,6 +1812,166 @@ export function parseTaskResult(){return {};}
 			require.NoError(t, err)
 			assert.Empty(t, final.Entries[0].Configured)
 			assert.Equal(t, "{}", final.Options[billing_setting.PluginBillingExprOption])
+		})
+	}
+}
+
+func TestGroupPricingWalletAndLog(t *testing.T) {
+	previousQuota, previousLog, previousExport := common.QuotaPerUnit, common.LogConsumeEnabled, common.DataExportEnabled
+	common.QuotaPerUnit, common.LogConsumeEnabled, common.DataExportEnabled = 500000, true, false
+	t.Cleanup(func() {
+		common.QuotaPerUnit, common.LogConsumeEnabled, common.DataExportEnabled = previousQuota, previousLog, previousExport
+	})
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip(dialect.env + " is not configured")
+			}
+			db := modelManagementDB(t, dialect.kind, dsn)
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}, &model.Token{}, &model.Log{}))
+			previous := config.GlobalConfig.ExportAllConfigs()
+			t.Cleanup(func() {
+				require.NoError(t, config.GlobalConfig.LoadFromDB(previous))
+				model.InvalidatePricingCache()
+			})
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"group_ratio_setting.group_ratio":                `{"default":0.5,"special":3,"direct":1.2,"free":1,"zero":0}`,
+				"group_ratio_setting.group_group_ratio":          `{"default":{"special":1}}`,
+				"group_ratio_setting.group_special_usable_group": `{"default":{"special":"special","direct":"direct","free":"free","zero":"zero"}}`,
+				"group_ratio_setting.group_model_pricing":        "{}",
+				"quota_setting.pre_consume_multiplier":           "1",
+			}))
+			const name = "square-billing-test"
+			service.InitHttpClient()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"id":"test","object":"chat.completion","model":"square-billing-test","choices":[{"index":0,"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1000,"completion_tokens":100,"total_tokens":1100}}`))
+			}))
+			defer upstream.Close()
+			engine := gin.New()
+			engine.POST("/v1/chat/completions", middleware.TokenAuth(), middleware.Distribute(), func(c *gin.Context) { Relay(c, types.RelayFormatOpenAI) })
+			channel := model.Channel{Name: "Square price", Type: 1, BaseURL: &upstream.URL, Key: "fixture", Models: name, Group: "default,special,direct,free,zero", Status: common.ChannelStatusEnabled}
+			require.NoError(t, channel.Insert())
+			save := func(group, expression string) {
+				snap, err := model.GetModelPricingSnapshot([]string{name}, group)
+				require.NoError(t, err)
+				change := model.ModelPricingChange{
+					ScopeGroup: group, ModelName: name, ExpectedVersion: snap.Entries[0].Version,
+					Pricing: model.PricingValues{
+						billing_setting.BillingModeOption: billing_setting.BillingModeTieredExpr,
+						billing_setting.BillingExprOption: expression,
+					},
+				}
+				var response struct{ Success bool }
+				recorder := modelManagementRequest(t, UpdateModelPricingConfig, http.MethodPatch, "/api/option/model_pricing", map[string]any{"changes": []model.ModelPricingChange{change}}, &response)
+				require.True(t, response.Success, recorder.Body.String())
+			}
+			save("", "p * 1")
+			save("special", "p * 2 + c * 10")
+			save("direct", "p * 6 + c * 30")
+			save("free", `tier("free", fixed(0))`)
+			save("", "p * 8 + c * 40")
+			snap, err := model.GetModelPricingSnapshot([]string{name})
+			require.NoError(t, err)
+			assert.Equal(t, 3, snap.Entries[0].GroupPriceCount)
+			// Exercise the startup option loader with an empty process cache.
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_ratio_setting.group_model_pricing": "{}"}))
+			model.InvalidatePricingCache()
+			require.NoError(t, model.LoadOptionsFromDatabase())
+			rec := httptest.NewRecorder()
+			viewer, _ := gin.CreateTestContext(rec)
+			viewer.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+			common.SetContextKey(viewer, constant.ContextKeyUserGroup, "default")
+			GetPricing(viewer)
+			var square struct {
+				Data   []model.Pricing
+				Ratios map[string]float64 `json:"group_ratio"`
+			}
+			require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &square))
+			require.Len(t, square.Data, 1)
+			require.Len(t, square.Data[0].GroupPricing, 3)
+			for _, tc := range []struct {
+				group, expr   string
+				ratio         float64
+				held, charged int
+			}{
+				{"default", "p * 8 + c * 40", 0.5, 4000, 3000},
+				{"special", "p * 2 + c * 10", 1, 2000, 1500},
+				{"direct", "p * 6 + c * 30", 1.2, 7200, 5400},
+				{"free", `tier("free", fixed(0))`, 1, 0, 0},
+				{"zero", "p * 8 + c * 40", 0, 0, 0},
+			} {
+				t.Run(tc.group, func(t *testing.T) {
+					price, ok := square.Data[0].GroupPricing[tc.group]
+					if !ok {
+						price = square.Data[0]
+					}
+					require.Equal(t, tc.expr, price.BillingExpr)
+					require.Contains(t, square.Ratios, tc.group)
+					require.Equal(t, tc.ratio, square.Ratios[tc.group])
+					const initial = 100000
+					user := model.User{Status: common.UserStatusEnabled, Username: "u-" + tc.group, AffCode: "a-" + tc.group, Group: "default", Quota: initial}
+					user.SetSetting(dto.UserSetting{BillingPreference: "wallet_only"})
+					require.NoError(t, db.Create(&user).Error)
+					token := model.Token{UserId: user.Id, Group: tc.group, Status: common.TokenStatusEnabled, ExpiredTime: -1, Key: fmt.Sprintf("pricefixture%036d", user.Id), RemainQuota: initial}
+					require.NoError(t, db.Create(&token).Error)
+					ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+					ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+					common.SetContextKey(ctx, constant.ContextKeyTokenId, token.Id)
+					common.SetContextKey(ctx, constant.ContextKeyTokenKey, token.Key)
+					common.SetContextKey(ctx, constant.ContextKeyTokenGroup, token.Group)
+					common.SetContextKey(ctx, constant.ContextKeyUsingGroup, token.Group)
+					common.SetContextKey(ctx, constant.ContextKeyUserGroup, user.Group)
+					common.SetContextKey(ctx, constant.ContextKeyUserId, user.Id)
+					common.SetContextKey(ctx, constant.ContextKeyOriginalModel, name)
+					info := relaycommon.GenRelayInfoOpenAI(ctx, nil)
+					info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: channel.Id}
+					info.ForcePreConsume = true
+					info.UserSetting.BillingPreference = "wallet_only"
+					info.BillingRequestInput = &billingexpr.RequestInput{}
+					data, err := helper.ModelPriceHelper(ctx, info, 2000, &types.TokenCountMeta{})
+					require.NoError(t, err)
+					require.Equal(t, tc.held, data.QuotaToPreConsume)
+					if !data.FreeModel {
+						require.Nil(t, service.PreConsumeBilling(ctx, data.QuotaToPreConsume, info))
+					}
+					require.NoError(t, db.First(&user, user.Id).Error)
+					assert.Equal(t, initial-tc.held, user.Quota)
+					if tc.group == "special" {
+						save("special", "p * 99")
+					}
+					service.PostTextConsumeQuota(ctx, info, &dto.Usage{PromptTokens: 1000, CompletionTokens: 100, TotalTokens: 1100}, nil)
+					require.NoError(t, db.First(&user, user.Id).Error)
+					require.NoError(t, db.First(&token, token.Id).Error)
+					assert.Equal(t, initial-tc.charged, user.Quota)
+					assert.Equal(t, initial-tc.charged, token.RemainQuota)
+					var log model.Log
+					require.NoError(t, db.Where("token_id = ?", token.Id).Take(&log).Error)
+					assert.Equal(t, tc.group, log.Group)
+					assert.Equal(t, tc.charged, log.Quota)
+
+					// The next request goes through the gateway, including token group selection.
+					nextCharge := tc.charged
+					if tc.group == "special" {
+						nextCharge = 49500
+					}
+					req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"square-billing-test","messages":[{"role":"user","content":"hi"}]}`))
+					req.Header.Set("Authorization", "Bearer sk-"+token.Key)
+					req.Header.Set("Content-Type", "application/json")
+					response := httptest.NewRecorder()
+					engine.ServeHTTP(response, req)
+					require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+					require.NoError(t, db.First(&user, user.Id).Error)
+					require.NoError(t, db.First(&token, token.Id).Error)
+					assert.Equal(t, initial-tc.charged-nextCharge, user.Quota)
+					assert.Equal(t, user.Quota, token.RemainQuota)
+					var nextLog model.Log
+					require.NoError(t, db.Where("token_id = ? AND id > ?", token.Id, log.Id).Take(&nextLog).Error)
+					assert.Equal(t, tc.group, nextLog.Group)
+					assert.Equal(t, nextCharge, nextLog.Quota)
+				})
+			}
 		})
 	}
 }

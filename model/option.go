@@ -755,7 +755,7 @@ func handleConfigUpdate(key, value string) bool {
 	// 特定配置的后处理
 	if configName == "performance_setting" {
 		performance_setting.UpdateAndSync()
-	} else if configName == "billing_setting" {
+	} else if configName == "billing_setting" || key == groupModelPricingOption {
 		InvalidatePricingCache()
 		ratio_setting.InvalidateExposedDataCache()
 	}

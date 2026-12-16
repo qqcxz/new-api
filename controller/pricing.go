@@ -33,6 +33,15 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 		}
 		if len(groups) > 0 {
 			item.EnableGroup = groups
+			if len(item.GroupPricing) > 0 {
+				visible := make(map[string]model.Pricing)
+				for _, group := range groups {
+					if price, ok := item.GroupPricing[group]; ok {
+						visible[group] = price
+					}
+				}
+				item.GroupPricing = visible
+			}
 			filtered = append(filtered, item)
 		}
 	}

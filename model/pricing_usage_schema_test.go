@@ -104,6 +104,7 @@ func TestPricingAliasCarriesPluginUsageSchemaAndTailExpr(t *testing.T) {
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 		"billing_setting.billing_mode": `{"pricing-usage-model":"tiered_expr","alias-own-expr":"tiered_expr"}`,
 		"billing_setting.billing_expr": `{"pricing-usage-model":"u(\"seconds\")","alias-own-expr":"u(\"seconds\") * 2"}`,
+		groupModelPricingOption:        `{"default":{"pricing-usage-model":{"billing_setting.billing_expr":"u(\"seconds\") * 3"}}}`,
 	}))
 	InvalidatePricingCache()
 
@@ -116,6 +117,7 @@ func TestPricingAliasCarriesPluginUsageSchemaAndTailExpr(t *testing.T) {
 	assert.Equal(t, `u("seconds")`, pricing["alias-model"].BillingExpr)
 	assert.Equal(t, "tiered_expr", pricing["pricing-usage-model"].BillingMode)
 	assert.Equal(t, `u("seconds")`, pricing["pricing-usage-model"].BillingExpr)
+	assert.Equal(t, `u("seconds") * 3`, pricing["alias-model"].GroupPricing["default"].BillingExpr)
 
 	ownMapping := `{"alias-own-expr":"pricing-usage-model"}`
 	own := &Channel{
@@ -135,6 +137,16 @@ func TestPricingAliasCarriesPluginUsageSchemaAndTailExpr(t *testing.T) {
 	refreshed := pricingByModel(GetPricing())
 	assert.Equal(t, `u("seconds") * 2`, refreshed["alias-own-expr"].BillingExpr)
 	assert.Equal(t, "second", refreshed["alias-own-expr"].BillingUsageSchema["seconds"].Unit)
+	assert.Empty(t, refreshed["alias-own-expr"].GroupPricing, "the alias's own expression takes precedence")
+
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		groupModelPricingOption: `{"default":{"pricing-usage-model":{"billing_setting.plugin_billing_expr":{"pricing-usage-probe":"u(\"seconds\") * 4"}},"alias-model":{"ModelPrice":0.25}}}`,
+	}))
+	InvalidatePricingCache()
+	prices := pricingByModel(GetPricing())
+	for _, name := range []string{"alias-model", "alias-own-expr"} {
+		assert.Equal(t, `u("seconds") * 4`, prices[name].GroupPricing["default"].BillingExpr, name)
+	}
 }
 
 func pricingByModel(pricings []Pricing) map[string]Pricing {
