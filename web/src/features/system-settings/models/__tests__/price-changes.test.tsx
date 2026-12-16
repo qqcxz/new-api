@@ -23,6 +23,7 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { pricingOptions } from '@/features/model-pricing/pricing'
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
@@ -30,6 +31,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { SettingsPageProvider } from '../../components/settings-page-context'
 import { ModelRatioForm } from '../model-ratio-form'
 import type { ModelPricingIssue } from '../pricing-issues'
+import { RatioSettingsCard } from '../ratio-settings-card'
 
 let client: QueryClient | undefined
 
@@ -61,6 +63,7 @@ const saved = {
 const raisedDeepseek = { ModelRatio: '{"deepseek-v4":0.15}' }
 
 function PriceChangesFixture(props: {
+  scopeGroup?: string
   draft?: Partial<typeof saved>
   onSave: (values: typeof saved) => Promise<void>
 }) {
@@ -77,6 +80,7 @@ function PriceChangesFixture(props: {
         <div ref={setActions} />
       </header>
       <ModelRatioForm
+        scopeGroup={props.scopeGroup}
         form={form}
         savedValues={saved}
         onSave={props.onSave}
@@ -89,7 +93,11 @@ function PriceChangesFixture(props: {
 }
 
 async function renderForm(
-  fixture: { draft?: Partial<typeof saved>; issues?: ModelPricingIssue[] } = {}
+  fixture: {
+    scopeGroup?: string
+    draft?: Partial<typeof saved>
+    issues?: ModelPricingIssue[]
+  } = {}
 ) {
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
     if (url === '/api/option/model_pricing/issues') {
@@ -118,7 +126,11 @@ async function renderForm(
   const queryClient = client
   render(
     <QueryClientProvider client={queryClient}>
-      <PriceChangesFixture draft={fixture.draft} onSave={onSave} />
+      <PriceChangesFixture
+        scopeGroup={fixture.scopeGroup}
+        draft={fixture.draft}
+        onSave={onSave}
+      />
     </QueryClientProvider>
   )
   await waitFor(() => expect(queryClient.isFetching()).toBe(0))
@@ -144,6 +156,91 @@ async function deleteRow(
   await user.click(within(row).getByRole('button', { name: 'Open menu' }))
   await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
 }
+
+it('keeps the draft on cancel and loads group prices only after confirming discard', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'post').mockResolvedValue({
+    data: { success: true, data: { effective: {} } },
+  })
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+  vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
+    if (url !== '/api/option/model_pricing') {
+      return { data: { success: true, data: [], vendors: [] } }
+    }
+    const group =
+      config?.params instanceof URLSearchParams
+        ? config.params.get('group')
+        : null
+    const options = pricingOptions(
+      group === 'premium' ? { ModelPrice: '{"group-model":0.03}' } : saved
+    )
+    return {
+      data: {
+        success: true,
+        data: { entries: [], options, empty_version: '' },
+      },
+    }
+  })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <RatioSettingsCard
+        modelDefaults={saved}
+        groupDefaults={{
+          GroupRatio: '{"premium":1}',
+          TopupGroupRatio: '{}',
+          GroupGroupRatio: '{}',
+          UserUsableGroups: '{}',
+          AutoGroups: '[]',
+          MaxTokenAutoGroups: 5,
+          DefaultUseAutoGroup: false,
+          GroupSpecialUsableGroup: '{}',
+        }}
+        visibleTabs={['models']}
+        toolPricesDefault='{}'
+      />
+    </QueryClientProvider>
+  )
+  const scope = await screen.findByRole('combobox', { name: 'Pricing scope' })
+  await waitFor(() => expect(client?.isFetching()).toBe(0))
+  await user.click(screen.getByText('gpt-image-2'))
+  const price = await screen.findByRole('textbox', { name: 'Fixed price' })
+  await user.clear(price)
+  await user.type(price, '0.05')
+  await waitFor(() => expect(saveButton()).toBeEnabled())
+  for (const action of ['Cancel', 'Discard']) {
+    await user.click(scope)
+    await user.click(
+      await screen.findByRole('option', { name: /Billing group/ })
+    )
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Discard unsaved changes?',
+    })
+    await user.click(within(dialog).getByRole('button', { name: action }))
+    if (action === 'Cancel') {
+      expect(scope).toHaveTextContent('Global pricing')
+      expect(price).toHaveValue('0.05')
+    }
+  }
+  expect(await screen.findByText('group-model')).toBeVisible()
+  expect(screen.queryByText('gpt-image-2')).not.toBeInTheDocument()
+  expect(saveButton()).toBeDisabled()
+})
+
+it('keeps group pricing actions available after deleting a row and hides the global switch', async () => {
+  const user = userEvent.setup()
+  await renderForm({ scopeGroup: 'premium' })
+  expect(screen.queryByText('Expose ratio API')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Reset prices' })).toBeEnabled()
+  await deleteRow(user, 'gpt-image-2')
+  expect(saveButton()).toBeEnabled()
+  await user.click(saveButton())
+  expect(
+    await screen.findByRole('alertdialog', { name: 'Confirm price changes' })
+  ).toBeVisible()
+})
 
 it('keeps a deleted saved price listed as pending deletion with an undo action', async () => {
   const user = userEvent.setup()

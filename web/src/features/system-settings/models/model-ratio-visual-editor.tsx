@@ -84,6 +84,7 @@ import { PriceChangeCard } from './price-change-diff'
 import { type ModelPricingIssue, useModelPricingIssues } from './pricing-issues'
 
 type ModelRatioVisualEditorProps = {
+  scopeGroup?: string
   savedModelPrice: string
   savedModelRatio: string
   savedCacheRatio: string
@@ -128,6 +129,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
   ModelRatioVisualEditorProps
 >(function ModelRatioVisualEditor(
   {
+    scopeGroup = '',
     savedModelPrice,
     savedModelRatio,
     savedCacheRatio,
@@ -169,7 +171,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
   const [panelDirty, setPanelDirty] = useState(false)
   const pricingConfig = useModelPricing(
     editData?.name ? [editData.name] : [],
-    Boolean(editData?.name)
+    Boolean(editData?.name),
+    scopeGroup
   )
   const pricingIssuesQuery = useModelPricingIssues()
   const [sorting, setSorting] = useState<SortingState>([])
@@ -987,6 +990,7 @@ export const ModelRatioVisualEditor = memo(
   (prevProps, nextProps) => {
     return (
       prevProps.savedModelPrice === nextProps.savedModelPrice &&
+      prevProps.scopeGroup === nextProps.scopeGroup &&
       prevProps.savedModelRatio === nextProps.savedModelRatio &&
       prevProps.savedCacheRatio === nextProps.savedCacheRatio &&
       prevProps.savedCreateCacheRatio === nextProps.savedCreateCacheRatio &&

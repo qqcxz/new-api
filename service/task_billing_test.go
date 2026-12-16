@@ -1760,6 +1760,7 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 		name             string
 		totalTokens      int
 		completionTokens int
+		modelRatio       float64
 		wantSettled      bool
 		wantQuota        int
 	}{
@@ -1778,6 +1779,13 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 			wantQuota:        80,
 		},
 		{
+			name:        "group model ratio snapshot is used after pricing changes",
+			totalTokens: 80,
+			modelRatio:  2,
+			wantSettled: true,
+			wantQuota:   160,
+		},
+		{
 			name:        "neither token count skips recalc",
 			wantSettled: false,
 			wantQuota:   50,
@@ -1794,6 +1802,7 @@ func TestSettle_TokenRecalcFallsBackToCompletionTokens(t *testing.T) {
 			seedChannel(t, channelID)
 
 			task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+			task.PrivateData.BillingContext.ModelRatio = testCase.modelRatio
 			settled := settleTaskBillingOnComplete(
 				context.Background(),
 				&mockAdaptor{},

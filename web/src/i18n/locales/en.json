@@ -7853,6 +7853,12 @@
     "Transferable Rebate Quota": "Transferable Rebate Quota",
     "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.",
     "Use the button to transfer available rebate quota to your account balance.": "Use the button to transfer available rebate quota to your account balance.",
+    "Your unsaved changes will be lost.": "Your unsaved changes will be lost.",
+    "Discard": "Discard",
+    "Restore global pricing for {{group}}?": "Restore global pricing for {{group}}?",
+    "Pricing scope": "Pricing scope",
+    "Global pricing": "Global pricing",
+    "Billing group {{group}}": "Billing group {{group}}",
     "No rebate quota is currently available to transfer.": "No rebate quota is currently available to transfer."
   }
 }

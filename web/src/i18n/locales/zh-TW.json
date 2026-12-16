@@ -7853,6 +7853,12 @@
     "Transferable Rebate Quota": "可轉返利額度",
     "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "受邀用戶成功儲值後，您可按儲值金額和返利比例獲得返利。",
     "Use the button to transfer available rebate quota to your account balance.": "點擊「轉入餘額」按鈕，可將可轉返利額度轉入帳戶餘額。",
+    "Your unsaved changes will be lost.": "未儲存的變更將會遺失。",
+    "Discard": "捨棄",
+    "Restore global pricing for {{group}}?": "將 {{group}} 的所有模型恢復為全域定價？",
+    "Pricing scope": "定價範圍",
+    "Global pricing": "全域定價",
+    "Billing group {{group}}": "計費分組 {{group}}",
     "No rebate quota is currently available to transfer.": "目前沒有可轉入額度。"
   }
 }

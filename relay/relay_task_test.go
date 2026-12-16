@@ -420,6 +420,8 @@ func TestSharedTaskBillingExpressionSelectionAndFrozenSettlement(t *testing.T) {
 	const aliasExpr = `tier("alias", u("credits") * 7)`
 	for _, tc := range []struct {
 		name, plugin, model, mapping, modelExpr, mode, wantExpr string
+		groupPricing                                            map[string]map[string]map[string]any
+		usingGroup                                              string
 		variants                                                map[string]string
 		wantPriceError, profiled                                bool
 	}{
@@ -432,6 +434,7 @@ func TestSharedTaskBillingExpressionSelectionAndFrozenSettlement(t *testing.T) {
 		{name: "missing usage in skipped branch remains incompatible", plugin: "billing-beta", model: "declared-model", modelExpr: `true ? tier("free", 0) : tier("missing", u("seconds"))`, mode: "tiered_expr", wantPriceError: true},
 		{name: "fixed pricing is still rejected", plugin: "billing-beta", model: "declared-model", variants: map[string]string{"billing-beta::declared-model": `tier("fixed", fixed(1))`}, wantPriceError: true},
 		{name: "endpoint mapping keeps the declared profile", plugin: "billing-beta", model: "declared-model", mapping: `{"declared-model":"ep-endpoint"}`, modelExpr: baseExpr, mode: "tiered_expr", variants: map[string]string{"billing-beta::declared-model": betaExpr}, wantExpr: betaExpr, profiled: true},
+		{name: "group expression overrides model price", plugin: "billing-beta", model: "declared-model", modelExpr: baseExpr, mode: "tiered_expr", groupPricing: map[string]map[string]map[string]any{"premium": {"declared-model": {"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": betaExpr}}}, usingGroup: "premium", wantExpr: betaExpr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			saveBillingConfig(t)
@@ -458,14 +461,25 @@ func TestSharedTaskBillingExpressionSelectionAndFrozenSettlement(t *testing.T) {
 			require.NoError(t, err)
 			expressions, err := common.Marshal(map[string]string{"declared-model": tc.modelExpr})
 			require.NoError(t, err)
+			groupPricing := "{}"
+			if len(tc.groupPricing) > 0 {
+				raw, err := common.Marshal(tc.groupPricing)
+				require.NoError(t, err)
+				groupPricing = string(raw)
+			}
 			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 				billing_setting.PluginBillingExprOption: string(rawVariants), "billing_setting.billing_mode": string(modes), "billing_setting.billing_expr": string(expressions),
+				"group_ratio_setting.group_ratio":         `{"default":1,"premium":2}`,
+				"group_ratio_setting.group_model_pricing": groupPricing,
 			}))
 			c, info := newTaskSubmitContext(t, tc.model, tc.mapping)
 			c.Set("group", "default")
 			c.Set("task_plugin_key", tc.plugin)
 			info.UserGroup = "default"
 			info.UsingGroup = "default"
+			if tc.usingGroup != "" {
+				info.UsingGroup = tc.usingGroup
+			}
 			info.OriginModelName = tc.model
 			plugin, ok := registry.Generation().Get(tc.plugin)
 			require.True(t, ok)
@@ -479,6 +493,9 @@ func TestSharedTaskBillingExpressionSelectionAndFrozenSettlement(t *testing.T) {
 			}
 			require.NotNil(t, info.TieredBillingSnapshot, "submission error: %+v", taskErr)
 			assert.Equal(t, tc.wantExpr, info.TieredBillingSnapshot.ExprString)
+			if tc.usingGroup != "" {
+				assert.Equal(t, float64(2), info.TieredBillingSnapshot.GroupRatio)
+			}
 			assert.NotEqual(t, "model_price_error", taskErr.Code)
 			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{billing_setting.PluginBillingExprOption: `{}`, "billing_setting.billing_expr": `{}`}))
 			field := "seconds"
@@ -505,7 +522,7 @@ func TestSharedEndpointBillingKeepsOrdinaryAndPluginPricesSeparate(t *testing.T)
 		name, expression, override          string
 		ordinaryQuota, taskQuota, taskFinal int
 		wantError                           string
-		alias, shared, legacy               bool
+		alias, shared, legacy, scoped       bool
 	}{
 		{name: "task usage price is rejected by ordinary relay", expression: taskExpr, taskQuota: 50000, taskFinal: 75000, wantError: "task usage expression"},
 		{name: "enum fallback cannot silently bill zero", expression: `u("output_image_type") == "2k" ? tier("2k", u("image_count") * 0.08) : tier("1k", 0.04)`, taskQuota: 20000, taskFinal: 20000, wantError: "task usage expression"},
@@ -516,6 +533,7 @@ func TestSharedEndpointBillingKeepsOrdinaryAndPluginPricesSeparate(t *testing.T)
 		{name: "per image relay and plugin overrides", expression: ordinaryExpr, override: taskExpr, ordinaryQuota: 40000, taskQuota: 50000, taskFinal: 75000},
 		{name: "mapped plugin override", expression: ordinaryExpr, override: taskExpr, ordinaryQuota: 40000, taskQuota: 50000, taskFinal: 75000, alias: true},
 		{name: "token relay and plugin overrides", expression: `tier("tokens", p * 2)`, override: taskExpr, ordinaryQuota: 1000, taskQuota: 50000, taskFinal: 75000},
+		{name: "group provider separates ordinary and task prices", expression: `tier("tokens", p * 2)`, override: taskExpr, scoped: true, ordinaryQuota: 1000, taskQuota: 50000, taskFinal: 75000},
 		{name: "ordinary constant has ordinary units with plugin override", expression: `tier("flat", 80000)`, override: taskExpr, ordinaryQuota: 40000, taskQuota: 50000, taskFinal: 75000},
 		{name: "another plugin still inherits task USD units", expression: `tier("flat", 0.04)`, override: taskExpr, taskQuota: 50000, taskFinal: 75000, wantError: "shares its billing expression", shared: true},
 		{name: "legacy per image pricing stays shared", ordinaryQuota: 40000, taskQuota: 40000, legacy: true},
@@ -540,9 +558,18 @@ func TestSharedEndpointBillingKeepsOrdinaryAndPluginPricesSeparate(t *testing.T)
 			require.NoError(t, err)
 			overrides, err := common.Marshal(variants)
 			require.NoError(t, err)
+			groupPrices := "{}"
+			if tc.scoped {
+				encoded, err := common.Marshal(map[string]any{"default": map[string]any{name: map[string]any{
+					billing_setting.PluginBillingExprOption: map[string]string{"bill-fallback": tc.override},
+				}}})
+				require.NoError(t, err)
+				groupPrices, overrides = string(encoded), []byte("{}")
+			}
 			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 				"billing_setting.billing_mode": string(modes), "billing_setting.billing_expr": string(expressions),
 				billing_setting.PluginBillingExprOption: string(overrides), "group_ratio_setting.group_ratio": `{"default":1}`,
+				"group_ratio_setting.group_model_pricing": groupPrices,
 			}))
 			prices, err := common.Marshal(map[string]float64{name: 0.04})
 			require.NoError(t, err)

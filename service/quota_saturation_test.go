@@ -69,6 +69,21 @@ func TestCalcOpenRouterCacheCreateTokensDoesNotWrap(t *testing.T) {
 	require.Equal(t, -1, got)
 }
 
+func TestCalculateAudioQuotaUsesResolvedRequestRatios(t *testing.T) {
+	quota, clamp := calculateAudioQuota(QuotaInfo{
+		InputDetails:         TokenDetails{TextTokens: 10, AudioTokens: 30},
+		OutputDetails:        TokenDetails{TextTokens: 20, AudioTokens: 40},
+		ModelName:            "group-priced-audio-model",
+		ModelRatio:           2,
+		CompletionRatio:      2,
+		AudioRatio:           3,
+		AudioCompletionRatio: 4,
+		GroupRatio:           3,
+	})
+	require.Nil(t, clamp)
+	require.Equal(t, 3720, quota)
+}
+
 // TestAttachQuotaSaturationPreservesExistingAdminInfo verifies the marker is
 // merged into a pre-existing admin_info map without clobbering it.
 func TestAttachQuotaSaturationPreservesExistingAdminInfo(t *testing.T) {

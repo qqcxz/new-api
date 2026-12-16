@@ -71,6 +71,78 @@ func TestModelPriceHelperTieredUsesPreloadedRequestInput(t *testing.T) {
 	require.Equal(t, common.QuotaPerUnit, info.TieredBillingSnapshot.QuotaPerUnit)
 }
 
+func TestModelPriceHelperUsesGroupScopedRatioAndKeepsGroupMultiplier(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previousRatios := ratio_setting.ModelRatio2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"group-scope-model":1}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previousRatios)) })
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
+	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"group_ratio_setting.group_ratio":         `{"default":1,"premium":3}`,
+		"group_ratio_setting.group_model_pricing": `{"premium":{"group-scope-model":{"ModelRatio":2},"group-only-model":{"ModelPrice":0.1}}}`,
+	}))
+	assert.True(t, HasModelBillingConfig("group-only-model", "premium"))
+	assert.False(t, HasModelBillingConfig("group-only-model", "default"))
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	info := &relaycommon.RelayInfo{OriginModelName: "group-scope-model", UserGroup: "default", UsingGroup: "premium"}
+	price, err := ModelPriceHelper(ctx, info, 10, &types.TokenCountMeta{})
+	require.NoError(t, err)
+	assert.Equal(t, float64(2), price.ModelRatio)
+	assert.Equal(t, float64(3), price.GroupRatioInfo.GroupRatio)
+	assert.Equal(t, 10*2*3, price.QuotaToPreConsume)
+}
+
+func TestCrossGroupRetryUsesSelectedModelPrice(t *testing.T) {
+	saved := config.GlobalConfig.ExportAllConfigs()
+	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"group_ratio_setting.group_ratio": `{"first":1,"second":1,"third":1,"expensive":1}`,
+		"group_ratio_setting.group_model_pricing": `{
+			"first":{"retry-model":{"ModelRatio":1}},
+			"second":{"retry-model":{"billing_setting.billing_expr":"p * 6"}},
+			"third":{"retry-model":{"ModelRatio":4, "CompletionRatio":0}},
+			"expensive":{"retry-model":{"ModelPrice":1}}
+		}`,
+	}))
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	info := &relaycommon.RelayInfo{OriginModelName: "retry-model", UserGroup: "default", UsingGroup: "first"}
+	info.SetEstimatePromptTokens(100)
+	price, err := ModelPriceHelper(ctx, info, 100, &types.TokenCountMeta{})
+	require.NoError(t, err)
+	require.Equal(t, 100, price.QuotaToPreConsume)
+	reservation := &priceTestReservation{held: price.QuotaToPreConsume, limit: 400}
+	info.Billing = reservation
+	operation_setting.GetQuotaSetting().PreConsumeMultiplier = 10
+
+	ctx.Set("auto_group", "second")
+	require.Nil(t, PrepareBillingForSelectedGroup(ctx, info))
+	assert.Equal(t, 300, reservation.held)
+	ok, charge, _ := service.TryTieredSettle(info, billingexpr.TokenParams{P: 110, Len: 110})
+	require.True(t, ok)
+	assert.Equal(t, 330, charge)
+
+	ctx.Set("auto_group", "third")
+	require.Nil(t, PrepareBillingForSelectedGroup(ctx, info))
+	require.Nil(t, info.TieredBillingSnapshot)
+	assert.Equal(t, 400, reservation.held)
+	assert.Equal(t, 4.0, info.PriceData.ModelRatio)
+	assert.Zero(t, info.PriceData.CompletionRatio)
+
+	ctx.Set("auto_group", "expensive")
+	apiErr := PrepareBillingForSelectedGroup(ctx, info)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusForbidden, apiErr.StatusCode)
+	assert.Equal(t, 400, reservation.held)
+}
+
 func TestFixedPricePreConsumeAndRealtimeRejection(t *testing.T) {
 	saved := map[string]string{}
 	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
@@ -792,8 +864,8 @@ func TestInputPreConsumeMultiplierLegacyAndRequestPrices(t *testing.T) {
 	}
 }
 
-// priceTestReservation observes the reservation requested before image submission.
-type priceTestReservation struct{ held int }
+// priceTestReservation observes the reservation requested before submission.
+type priceTestReservation struct{ held, limit int }
 
 func (s *priceTestReservation) Settle(int) error         { return nil }
 func (s *priceTestReservation) Refund(*gin.Context)      {}
@@ -801,4 +873,9 @@ func (s *priceTestReservation) NeedsRefund() bool        { return false }
 func (s *priceTestReservation) GetPreConsumedQuota() int { return s.held }
 func (s *priceTestReservation) Reserve(quota int) error  { s.held = max(s.held, quota); return nil }
 
-func (s *priceTestReservation) ReserveBeforeSubmit(quota int) error { return s.Reserve(quota) }
+func (s *priceTestReservation) ReserveBeforeSubmit(quota int) error {
+	if s.limit > 0 && quota > s.limit {
+		return fmt.Errorf("reservation %d exceeds balance %d", quota, s.limit)
+	}
+	return s.Reserve(quota)
+}

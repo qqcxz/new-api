@@ -7853,6 +7853,12 @@
     "Transferable Rebate Quota": "Remises transférables",
     "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "Vous recevez une récompense lorsqu’un filleul recharge son compte. Elle est calculée selon le montant rechargé et votre taux de récompense.",
     "Use the button to transfer available rebate quota to your account balance.": "Utilisez le bouton pour transférer les récompenses disponibles vers votre solde.",
+    "Your unsaved changes will be lost.": "Vos modifications non enregistrées seront perdues.",
+    "Discard": "Abandonner",
+    "Restore global pricing for {{group}}?": "Rétablir la tarification globale pour {{group}} ?",
+    "Pricing scope": "Portée tarifaire",
+    "Global pricing": "Tarification globale",
+    "Billing group {{group}}": "Groupe de facturation {{group}}",
     "No rebate quota is currently available to transfer.": "Aucune récompense n’est actuellement disponible pour le transfert."
   }
 }

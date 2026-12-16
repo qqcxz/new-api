@@ -22,6 +22,8 @@ const (
 	BillingModeTieredExpr   = "tiered_expr"
 	BillingModeField        = "billing_mode"
 	BillingExprField        = "billing_expr"
+	BillingModeOption       = "billing_setting." + BillingModeField
+	BillingExprOption       = "billing_setting." + BillingExprField
 	PluginBillingExprOption = "billing_setting.plugin_billing_expr"
 	maxTaskExprSmokeTests   = 64
 )
@@ -67,6 +69,29 @@ func GetBillingMode(model string) string {
 	return BillingModeRatio
 }
 
+func GroupBillingMode(pricing ratio_setting.GroupPricing, model string) string {
+	if mode, ok := pricing[BillingModeOption].(string); ok {
+		return mode
+	}
+	if pricing[BillingExprOption] != nil {
+		return BillingModeTieredExpr
+	}
+	if pricing["ModelPrice"] != nil || pricing["ModelRatio"] != nil {
+		return BillingModeRatio
+	}
+	return GetBillingMode(model)
+}
+
+func GroupBillingExpr(pricing ratio_setting.GroupPricing, model string) (string, bool) {
+	if expr, ok := pricing[BillingExprOption].(string); ok {
+		return expr, true
+	}
+	if expr, ok := GetBillingExpr(model); ok {
+		return expr, true
+	}
+	return GetBuiltinBillingExpr(model)
+}
+
 func GetBillingExpr(model string) (string, bool) {
 	if expr, ok := billingSetting.BillingExpr[model]; ok {
 		return expr, true
@@ -108,7 +133,24 @@ func GetPluginBillingExpr(pluginKey, model string) (string, bool) {
 // model expression, retaining the model alias fallback and explicit modes.
 // overridden reports that the expression is the plugin's own price.
 func ResolveTaskBillingExpr(pluginKey, model, mappedModel string) (expression string, overridden, ok bool) {
+	return ResolveGroupTaskBillingExpr("", pluginKey, model, mappedModel)
+}
+
+// ResolveGroupTaskBillingExpr uses provider overrides before model prices.
+// A group's explicit legacy price also replaces a mapped model expression.
+func ResolveGroupTaskBillingExpr(group, pluginKey, model, mappedModel string) (expression string, overridden, ok bool) {
+	pricing := ratio_setting.GetGroupModelPricing(group, model)
+	var mapped ratio_setting.GroupPricing
+	if mappedModel != "" && mappedModel != model {
+		mapped = ratio_setting.GetGroupModelPricing(group, mappedModel)
+	}
 	if pluginKey != "" {
+		for _, scoped := range []ratio_setting.GroupPricing{pricing, mapped} {
+			variants, _ := scoped[PluginBillingExprOption].(map[string]any)
+			if expr, found := variants[pluginKey].(string); found {
+				return expr, true, true
+			}
+		}
 		if expr, found := GetPluginBillingExpr(pluginKey, model); found {
 			return expr, true, true
 		}
@@ -118,12 +160,15 @@ func ResolveTaskBillingExpr(pluginKey, model, mappedModel string) (expression st
 			}
 		}
 	}
-	if GetBillingMode(model) == BillingModeTieredExpr {
-		expression, ok = GetBillingExpr(model)
+	if GroupBillingMode(pricing, model) == BillingModeTieredExpr {
+		expression, ok = GroupBillingExpr(pricing, model)
 		return expression, false, ok
 	}
-	if mappedModel != "" && mappedModel != model && GetBillingMode(mappedModel) == BillingModeTieredExpr {
-		expression, ok = GetBillingExpr(mappedModel)
+	if pricing[BillingModeOption] != nil || pricing["ModelPrice"] != nil || pricing["ModelRatio"] != nil {
+		return "", false, false
+	}
+	if mappedModel != "" && mappedModel != model && GroupBillingMode(mapped, mappedModel) == BillingModeTieredExpr {
+		expression, ok = GroupBillingExpr(mapped, mappedModel)
 		return expression, false, ok && strings.TrimSpace(expression) != ""
 	}
 	return "", false, false

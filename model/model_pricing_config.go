@@ -27,6 +27,7 @@ type PricingValues map[string]any
 
 type ModelPricingChange struct {
 	ModelName       string        `json:"model_name"`
+	ScopeGroup      string        `json:"scope_group,omitempty"`
 	ExpectedVersion string        `json:"expected_version"`
 	Pricing         PricingValues `json:"pricing"`
 	Reset           bool          `json:"reset,omitempty"`
@@ -63,6 +64,8 @@ type ModelPricingSnapshot struct {
 }
 
 var ErrModelPricingConflict = errors.New("model pricing changed; reload before saving")
+
+const groupModelPricingOption = "group_ratio_setting.group_model_pricing"
 
 // Lock order is stable across instances. Creating missing option rows inside
 // the transaction also serializes the first write to an unconfigured database.
@@ -239,12 +242,74 @@ func PreviewModelPricing(name string, draft PricingValues) (PricingValues, error
 	return effectiveModelPricing(values, name), nil
 }
 
-func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
+// The editor must read the same stored overrides that writes version-check.
+// Relay requests use the process cache, which can lag on another node.
+func readGroupModelPricing(db *gorm.DB) (map[string]map[string]PricingValues, error) {
+	var row Option
+	if err := db.Where(commonKeyCol+" = ?", groupModelPricingOption).Limit(1).Find(&row).Error; err != nil {
+		return nil, err
+	}
+	groups := make(map[string]map[string]PricingValues)
+	if row.Key == "" {
+		return groups, nil
+	}
+	if err := common.UnmarshalJsonStr(row.Value, &groups); err != nil {
+		return nil, err
+	}
+	if groups == nil {
+		return nil, errors.New("group model pricing must be a JSON object")
+	}
+	return groups, nil
+}
+
+func mergedGroupPricing(name string, base, overrides PricingValues) PricingValues {
+	merged := maps.Clone(base)
+	maps.Copy(merged, overrides)
+	if overrides["ModelRatio"] != nil && overrides["ModelPrice"] == nil {
+		delete(merged, "ModelPrice")
+	}
+	if overrides[billing_setting.BillingExprOption] != nil || overrides["ModelRatio"] != nil ||
+		overrides["ModelPrice"] != nil || overrides[billing_setting.BillingModeOption] != nil {
+		mode := billing_setting.GroupBillingMode(ratio_setting.GroupPricing(overrides), name)
+		if _, explicit := overrides[billing_setting.BillingModeOption]; !explicit {
+			merged[billing_setting.BillingModeOption] = mode
+		}
+		if _, explicit := overrides[billing_setting.BillingExprOption]; mode != billing_setting.BillingModeTieredExpr && !explicit {
+			delete(merged, billing_setting.BillingExprOption)
+		}
+	}
+	if scoped, ok := overrides[billing_setting.PluginBillingExprOption].(map[string]any); ok && scoped != nil {
+		inherited, _ := base[billing_setting.PluginBillingExprOption].(map[string]any)
+		variants := make(map[string]any, len(inherited)+len(scoped))
+		maps.Copy(variants, inherited)
+		maps.Copy(variants, scoped)
+		merged[billing_setting.PluginBillingExprOption] = variants
+	}
+	return merged
+}
+
+func GetModelPricingSnapshot(names []string, scopeGroup ...string) (*ModelPricingSnapshot, error) {
 	values, _, _, err := readModelPricingMaps(DB)
 	if err != nil {
 		return nil, err
 	}
 	builtins := billing_setting.GetBuiltinBillingExprCopy()
+	group := ""
+	if len(scopeGroup) > 0 {
+		group = scopeGroup[0]
+	}
+	var groupModels map[string]PricingValues
+	if group != "" {
+		groups, err := readGroupModelPricing(DB)
+		if err != nil {
+			return nil, err
+		}
+		groupModels = groups[group]
+		for name, overrides := range groupModels {
+			merged := mergedGroupPricing(name, modelPricingValues(values, name), overrides)
+			replaceModelPricing(values, name, merged)
+		}
+	}
 	if len(names) == 0 {
 		nameSet := make(map[string]bool)
 		for key, entries := range values {
@@ -275,11 +340,20 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 	result := &ModelPricingSnapshot{Entries: make([]ModelPricingEntry, 0, len(names)), Options: make(map[string]string), EmptyVersion: ModelPricingVersion(PricingValues{})}
 	generation := jsplugin.DefaultRegistry.Generation()
 	for _, name := range names {
-		configured := modelPricingValues(values, name)
+		combined := modelPricingValues(values, name)
+		configured := combined
+		if group != "" {
+			configured = PricingValues{}
+			maps.Copy(configured, groupModels[name])
+		}
+		effective := effectiveModelPricing(values, name)
+		if v, ok := configured["CompletionRatio"]; group != "" && ok {
+			effective["CompletionRatio"] = v
+		}
 		entry := ModelPricingEntry{ModelName: name, Version: ModelPricingVersion(configured), Configured: configured,
-			ModelPricingDescription: ModelPricingDescription{Effective: effectiveModelPricing(values, name)}}
-		entry.CacheWriteMode = ResolveCacheWriteMode(name, configured)
-		entry.BillingDetails = ResolveLegacyBillingDetails(name, entry.Effective, configured)
+			ModelPricingDescription: ModelPricingDescription{Effective: effective}}
+		entry.CacheWriteMode = ResolveCacheWriteMode(name, combined)
+		entry.BillingDetails = ResolveLegacyBillingDetails(name, entry.Effective, combined)
 		if plugin, ok := generation.GetByModel(name); ok {
 			entry.UsageSchema, _ = plugin.Meta.UsageForModel(name)
 		} else if target, ok := ResolveTaskModelAlias(generation, name); ok {
@@ -317,6 +391,9 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 					schema = map[string]jsplugin.UsageFieldSchema{}
 				}
 				expression := configuredExpr
+				if !overridden {
+					expression, overridden = values[billing_setting.PluginBillingExprOption][billing_setting.PluginBillingExprKey(key, name)].(string)
+				}
 				if !overridden && entry.Effective["billing_setting.billing_mode"] == billing_setting.BillingModeTieredExpr {
 					expression, _ = entry.Effective["billing_setting.billing_expr"].(string)
 				}
@@ -632,7 +709,14 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 		return errors.New("select model pricing changes before saving")
 	}
 	seen := make(map[string]bool)
+	group := changes[0].ScopeGroup
+	if group != "" && !ratio_setting.ContainsGroupRatio(group) {
+		return fmt.Errorf("unknown billing group: %s", group)
+	}
 	for _, change := range changes {
+		if change.ScopeGroup != group {
+			return errors.New("model pricing changes must use one scope")
+		}
 		if seen[change.ModelName] {
 			return errors.New("duplicate model pricing change")
 		}
@@ -640,6 +724,9 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 		if change.ExpectedVersion == "" {
 			return ErrModelPricingConflict
 		}
+	}
+	if group != "" {
+		return updateGroupModelPricing(changes)
 	}
 	return mutateModelPricingOptions(func(_ *gorm.DB, values map[string]map[string]any) error {
 		defaults := defaultPricingMaps()
@@ -659,6 +746,88 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 		}
 		return nil
 	})
+}
+
+func updateGroupModelPricing(changes []ModelPricingChange) error {
+	modelPricingMutationMu.Lock()
+	defer modelPricingMutationMu.Unlock()
+	var encoded string
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		_, existing, _, err := readModelPricingMaps(tx)
+		if err != nil {
+			return err
+		}
+		defaults := defaultPricingMaps()
+		for _, key := range modelPricingOptionKeys {
+			if existing[key] {
+				continue
+			}
+			value, err := common.Marshal(defaults[key])
+			if err != nil {
+				return err
+			}
+			row := Option{Key: key, Value: string(value)}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+				return err
+			}
+		}
+		values, _, _, err := readModelPricingMaps(lockForUpdate(tx))
+		if err != nil {
+			return err
+		}
+		groupOption := Option{Key: groupModelPricingOption, Value: "{}"}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&groupOption).Error; err != nil {
+			return err
+		}
+		groups, err := readGroupModelPricing(lockForUpdate(tx))
+		if err != nil {
+			return err
+		}
+		for _, change := range changes {
+			models := groups[change.ScopeGroup]
+			previous := models[change.ModelName]
+			if previous == nil {
+				previous = PricingValues{}
+			}
+			if ModelPricingVersion(previous) != change.ExpectedVersion {
+				return fmt.Errorf("%w: %s in group %s", ErrModelPricingConflict, change.ModelName, change.ScopeGroup)
+			}
+			if change.Reset || len(change.Pricing) == 0 {
+				delete(models, change.ModelName)
+				if len(models) == 0 {
+					delete(groups, change.ScopeGroup)
+				}
+				continue
+			}
+			base := modelPricingValues(values, change.ModelName)
+			merged := mergedGroupPricing(change.ModelName, base, change.Pricing)
+			prior := mergedGroupPricing(change.ModelName, base, previous)
+			if err := validateModelPricing(change.ModelName, merged, prior); err != nil {
+				return err
+			}
+			if models == nil {
+				models = make(map[string]PricingValues)
+				groups[change.ScopeGroup] = models
+			}
+			models[change.ModelName] = change.Pricing
+		}
+		value, err := common.Marshal(groups)
+		if err != nil {
+			return err
+		}
+		encoded = string(value)
+		return tx.Model(&Option{}).Where(commonKeyCol+" = ?", groupModelPricingOption).Update("value", encoded).Error
+	})
+	if err != nil {
+		return err
+	}
+	if err := updateOptionMap(groupModelPricingOption, encoded); err != nil {
+		return err
+	}
+	BumpSyncTopic(SyncTopicOptions)
+	RefreshPricing()
+	ratio_setting.InvalidateExposedDataCache()
+	return nil
 }
 
 // UpdateModelPricingOptions keeps legacy single-option callers on the same

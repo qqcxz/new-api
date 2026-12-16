@@ -28,9 +28,10 @@ var groupGroupRatioMap = types.NewRWMap[string, map[string]float64]()
 var defaultGroupSpecialUsableGroup = map[string]map[string]string{}
 
 type GroupRatioSetting struct {
-	GroupRatio              *types.RWMap[string, float64]            `json:"group_ratio"`
-	GroupGroupRatio         *types.RWMap[string, map[string]float64] `json:"group_group_ratio"`
-	GroupSpecialUsableGroup *types.RWMap[string, map[string]string]  `json:"group_special_usable_group"`
+	GroupRatio              *types.RWMap[string, float64]                   `json:"group_ratio"`
+	GroupGroupRatio         *types.RWMap[string, map[string]float64]        `json:"group_group_ratio"`
+	GroupSpecialUsableGroup *types.RWMap[string, map[string]string]         `json:"group_special_usable_group"`
+	GroupModelPricing       *types.RWMap[string, map[string]map[string]any] `json:"group_model_pricing"`
 }
 
 var groupRatioSetting GroupRatioSetting
@@ -41,14 +42,45 @@ func init() {
 
 	groupRatioMap.AddAll(defaultGroupRatio)
 	groupGroupRatioMap.AddAll(defaultGroupGroupRatio)
+	groupModelPricingMap := types.NewRWMap[string, map[string]map[string]any]()
 
 	groupRatioSetting = GroupRatioSetting{
 		GroupSpecialUsableGroup: groupSpecialUsableGroup,
 		GroupRatio:              groupRatioMap,
 		GroupGroupRatio:         groupGroupRatioMap,
+		GroupModelPricing:       groupModelPricingMap,
 	}
 
 	config.GlobalConfig.Register("group_ratio_setting", &groupRatioSetting)
+}
+
+// GroupPricing is a read-only view of a model's overrides. Config reloads
+// replace the entire map, so one request can keep a consistent snapshot.
+type GroupPricing map[string]any
+
+func (p GroupPricing) Ratio(key string, fallback float64) float64 {
+	if ratio, ok := p[key].(float64); ok {
+		return ratio
+	}
+	return fallback
+}
+
+func GetGroupModelPricing(group, model string) GroupPricing {
+	models, _ := groupRatioSetting.GroupModelPricing.Get(group)
+	if len(models) == 0 {
+		return nil
+	}
+	if pricing, ok := models[model]; ok {
+		return pricing
+	}
+	return models[FormatMatchingModelName(model)]
+}
+
+func GroupModelPricing2JSONString() string {
+	if groupRatioSetting.GroupModelPricing == nil {
+		return "{}"
+	}
+	return groupRatioSetting.GroupModelPricing.MarshalJSONString()
 }
 
 func GetGroupRatioSetting() *GroupRatioSetting {

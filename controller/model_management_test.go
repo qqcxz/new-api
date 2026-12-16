@@ -33,6 +33,9 @@ import (
 func modelManagementDB(t *testing.T, kind, dsn string) *gorm.DB {
 	t.Helper()
 	database, isolatedDSN := newAuditTestDatabase(t, kind, dsn)
+	initialConnection, err := database.DB()
+	require.NoError(t, err)
+	require.NoError(t, initialConnection.Close())
 	previousDB, previousLogDB := model.DB, model.LOG_DB
 	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
 	previousMaster, previousSQLite := common.IsMasterNode, common.SQLitePath
@@ -92,6 +95,87 @@ func modelManagementDB(t *testing.T, kind, dsn string) *gorm.DB {
 		model.DB, model.LOG_DB = previousDB, previousLogDB
 	})
 	return database
+}
+
+func TestGroupScopedModelPricingSnapshotAndReset(t *testing.T) {
+	for _, dialect := range []struct{ kind, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
+		t.Run(dialect.kind, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip(dialect.env + " is not configured")
+			}
+			db := modelManagementDB(t, dialect.kind, dsn)
+			require.NoError(t, db.AutoMigrate(&model.SystemTask{}))
+			previousConfig := make(map[string]string)
+			require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+				previousConfig[key] = value
+				return nil
+			}))
+			t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(previousConfig)) })
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"group_ratio_setting.group_ratio":         `{"default":1,"premium":2}`,
+				"group_ratio_setting.group_model_pricing": `{}`,
+			}))
+			name := "group-scope-regression-model"
+			globalBefore, err := model.GetModelPricingSnapshot([]string{name})
+			require.NoError(t, err)
+			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{{
+				ModelName: name, ExpectedVersion: globalBefore.Entries[0].Version,
+				Pricing: model.PricingValues{"ModelPrice": float64(0.25)},
+			}}))
+			before, err := model.GetModelPricingSnapshot([]string{name}, "premium")
+			require.NoError(t, err)
+			require.Len(t, before.Entries, 1)
+			change := model.ModelPricingChange{
+				ModelName: name, ScopeGroup: "premium", ExpectedVersion: before.Entries[0].Version,
+				Pricing: model.PricingValues{"ModelRatio": float64(2)},
+			}
+			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
+			groupSnapshot, err := model.GetModelPricingSnapshot([]string{name}, "premium")
+			require.NoError(t, err)
+			assert.Equal(t, float64(2), groupSnapshot.Entries[0].Configured["ModelRatio"])
+			assert.Equal(t, float64(2), groupSnapshot.Entries[0].Effective["ModelRatio"])
+			assert.NotContains(t, groupSnapshot.Entries[0].Effective, "ModelPrice", "a group ratio overrides an inherited per-call price")
+			globalSnapshot, err := model.GetModelPricingSnapshot([]string{name})
+			require.NoError(t, err)
+			assert.NotContains(t, globalSnapshot.Entries[0].Configured, "ModelRatio")
+			assert.NotEqual(t, groupSnapshot.Entries[0].Version, globalSnapshot.Entries[0].Version)
+
+			reset := model.ModelPricingChange{
+				ModelName: name, ScopeGroup: "premium", ExpectedVersion: groupSnapshot.Entries[0].Version, Reset: true,
+			}
+			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{reset}))
+			resetSnapshot, err := model.GetModelPricingSnapshot([]string{name}, "premium")
+			require.NoError(t, err)
+			assert.Empty(t, resetSnapshot.Entries[0].Configured)
+			assert.Equal(t, globalSnapshot.Entries[0].Effective, resetSnapshot.Entries[0].Effective)
+			change.ExpectedVersion = resetSnapshot.Entries[0].Version
+			change.Pricing = model.PricingValues{"billing_setting.billing_mode": "tiered_expr", "billing_setting.billing_expr": "p * 2"}
+			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
+			scoped := ratio_setting.GetGroupModelPricing("premium", name)
+			assert.Equal(t, "tiered_expr", billing_setting.GroupBillingMode(scoped, name))
+			expr, ok := billing_setting.GroupBillingExpr(scoped, name)
+			require.True(t, ok)
+			assert.Equal(t, "p * 2", expr)
+			require.ErrorIs(t, model.UpdateModelPricing([]model.ModelPricingChange{change}), model.ErrModelPricingConflict)
+
+			// Another node may have a stale runtime cache after a save. Reloading
+			// the editor must still return the version used for conflict checks.
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"group_ratio_setting.group_model_pricing": `{}`,
+			}))
+			persisted, err := model.GetModelPricingSnapshot([]string{name}, "premium")
+			require.NoError(t, err)
+			require.Equal(t, change.Pricing, persisted.Entries[0].Configured)
+			change.ExpectedVersion = persisted.Entries[0].Version
+			change.Pricing = model.PricingValues{"ModelRatio": float64(-1)}
+			require.Error(t, model.UpdateModelPricing([]model.ModelPricingChange{change}))
+			require.Error(t, model.UpdateOption("group_ratio_setting.group_model_pricing", "{}"))
+			afterRejected, err := model.GetModelPricingSnapshot([]string{name}, "premium")
+			require.NoError(t, err)
+			assert.Equal(t, change.ExpectedVersion, afterRejected.Entries[0].Version)
+		})
+	}
 }
 
 func modelManagementRequest(t *testing.T, handler gin.HandlerFunc, method, path string, body any, output any) *httptest.ResponseRecorder {
@@ -1573,6 +1657,29 @@ func TestSharedModelPluginPricingDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, base, loaded.Entries[0].PluginVariants[0].Effective)
 			assert.True(t, loaded.Entries[0].PluginVariants[1].Compatible)
 			assert.Equal(t, variant, loaded.Entries[0].PluginVariants[1].Configured)
+			// Editing the first provider must keep the second provider's global
+			// override during both validation and relay.
+			savedGroups := config.GlobalConfig.ExportAllConfigs()
+			t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(savedGroups)) })
+			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+				"group_ratio_setting.group_ratio": `{"default":1,"premium":2}`,
+			}))
+			scopedPrice := model.ModelPricingChange{
+				ModelName: name, ScopeGroup: "premium", ExpectedVersion: loaded.EmptyVersion,
+				Pricing: model.PricingValues{billing_setting.PluginBillingExprOption: map[string]any{
+					"matrix-alpha": `tier("premium", u("seconds") * 0.2)`,
+				}},
+			}
+			require.NoError(t, model.UpdateModelPricing([]model.ModelPricingChange{scopedPrice}))
+			scoped, err := model.GetModelPricingSnapshot([]string{name}, "premium")
+			require.NoError(t, err)
+			require.Len(t, scoped.Entries[0].PluginVariants, 2)
+			assert.Equal(t, scopedPrice.Pricing, scoped.Entries[0].Configured)
+			assert.Equal(t, variant, scoped.Entries[0].PluginVariants[1].Effective)
+			assert.Empty(t, scoped.Entries[0].PluginVariants[1].Configured)
+			inherited, overridden, found := billing_setting.ResolveGroupTaskBillingExpr("premium", "matrix-beta", name, "")
+			require.True(t, found && overridden)
+			assert.Equal(t, variant, inherited)
 			// Ordinary relay pricing and the existing plugin expressions are
 			// saved together without changing either plugin's billing contract.
 			ordinary := model.ModelPricingChange{ModelName: name, ExpectedVersion: loaded.Entries[0].Version, Pricing: model.PricingValues{

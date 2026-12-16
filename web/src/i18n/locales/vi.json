@@ -7853,6 +7853,12 @@
     "Transferable Rebate Quota": "Hạn mức thưởng có thể chuyển",
     "Earn a reward when an invited user completes a recharge. The reward is based on the recharge amount and your referral rate.": "Bạn nhận thưởng khi người được mời nạp tiền thành công. Mức thưởng được tính theo số tiền nạp và tỷ lệ thưởng giới thiệu của bạn.",
     "Use the button to transfer available rebate quota to your account balance.": "Nhấn nút để chuyển phần thưởng giới thiệu hiện có vào số dư.",
+    "Your unsaved changes will be lost.": "Các thay đổi chưa lưu sẽ bị mất.",
+    "Discard": "Bỏ thay đổi",
+    "Restore global pricing for {{group}}?": "Khôi phục giá chung cho {{group}}?",
+    "Pricing scope": "Phạm vi định giá",
+    "Global pricing": "Giá chung",
+    "Billing group {{group}}": "Nhóm tính phí {{group}}",
     "No rebate quota is currently available to transfer.": "Hiện không có hạn mức thưởng nào có thể chuyển."
   }
 }

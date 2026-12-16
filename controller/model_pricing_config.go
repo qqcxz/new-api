@@ -10,7 +10,7 @@ import (
 )
 
 func GetModelPricingConfig(c *gin.Context) {
-	snapshot, err := model.GetModelPricingSnapshot(c.QueryArray("model"))
+	snapshot, err := model.GetModelPricingSnapshot(c.QueryArray("model"), c.Query("group"))
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -67,11 +67,17 @@ func PreviewModelPricing(c *gin.Context) {
 
 func UpdateModelPricingConfig(c *gin.Context) {
 	var request struct {
-		Changes []model.ModelPricingChange `json:"changes"`
+		ScopeGroup string                     `json:"scope_group,omitempty"`
+		Changes    []model.ModelPricingChange `json:"changes"`
 	}
 	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
+	}
+	for i := range request.Changes {
+		if request.Changes[i].ScopeGroup == "" {
+			request.Changes[i].ScopeGroup = request.ScopeGroup
+		}
 	}
 	if err := model.UpdateModelPricing(request.Changes); err != nil {
 		status := http.StatusBadRequest

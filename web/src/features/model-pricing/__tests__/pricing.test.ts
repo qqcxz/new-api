@@ -135,10 +135,81 @@ describe('shared model pricing', () => {
     })
   })
 
+  it('saves model changes under the selected billing group scope', () => {
+    const options = pricingOptions({ ModelRatio: '{"scoped-model":1}' })
+    const snapshot: ModelPricingConfig = {
+      options,
+      empty_version: 'empty',
+      entries: [
+        {
+          model_name: 'scoped-model',
+          version: 'scope-version',
+          configured: { ModelRatio: 1 },
+          effective: { ModelRatio: 1 },
+        },
+      ],
+    }
+    const after = { ...options, ModelRatio: '{"scoped-model":2}' }
+
+    expect(buildPricingChanges(snapshot, options, after, 'premium')).toEqual([
+      {
+        model_name: 'scoped-model',
+        scope_group: 'premium',
+        expected_version: 'scope-version',
+        pricing: { ModelRatio: 2 },
+      },
+    ])
+  })
+
+  it('keeps inherited model and provider expressions live when changing one group provider', () => {
+    const options = pricingOptions({
+      BillingMode: '{"shared":"tiered_expr"}',
+      BillingExpr: '{"shared":"p * 2"}',
+      PluginBillingExpr: '{"one::shared":"0.1","two::shared":"0.2"}',
+    })
+    const after = {
+      ...options,
+      'billing_setting.plugin_billing_expr':
+        '{"one::shared":"0.3","two::shared":"0.2"}',
+    }
+    const changes = buildPricingChanges(
+      { options, entries: [], empty_version: 'empty' },
+      options,
+      after,
+      'premium'
+    )
+    expect(changes[0].pricing).toEqual({
+      'billing_setting.plugin_billing_expr': { one: '0.3' },
+    })
+  })
+
+  it('persists the active ratio when switching off an inherited per-call price', () => {
+    const options = pricingOptions({
+      ModelPrice: '{"shared":0.2}',
+      ModelRatio: '{"shared":1}',
+    })
+    const after = applyPricingDraft(options, {
+      name: 'shared',
+      billingMode: 'per-token',
+      ratio: '1',
+    })
+    const changes = buildPricingChanges(
+      { options, entries: [], empty_version: 'empty' },
+      options,
+      after,
+      'premium'
+    )
+    expect(changes[0].pricing).toMatchObject({ ModelRatio: 1 })
+  })
+
   it('rejects invalid prices instead of silently coercing them', () => {
     for (const price of ['-1', 'NaN', 'Infinity', 'invalid']) {
       expect(() =>
-        pricingFromDraft({ name: 'example', billingMode: 'per-request', price })
+        pricingFromDraft({
+          name: 'example',
+          billingMode: 'per-request',
+          price,
+        })
       ).toThrow()
     }
   })

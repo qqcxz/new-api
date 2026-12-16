@@ -48,6 +48,7 @@ afterEach(() => {
 })
 
 type EditorFixture = {
+  scopeGroup?: string
   issues?: ModelPricingIssue[]
   taskModels?: string[]
   billingMode?: string
@@ -101,6 +102,7 @@ async function renderEditor(fixture: EditorFixture = {}) {
   const view = render(
     <QueryClientProvider client={client}>
       <ModelRatioVisualEditor
+        scopeGroup={fixture.scopeGroup}
         savedModelPrice='{}'
         savedModelRatio={modelRatio}
         savedCacheRatio='{}'
@@ -136,6 +138,16 @@ async function renderEditor(fixture: EditorFixture = {}) {
   await waitFor(() => expect(queryClient.isFetching()).toBe(0))
   return { ...view, queryClient }
 }
+
+it('loads the selected billing group when opening a model for editing', async () => {
+  await renderEditor({ scopeGroup: 'premium', issues: [] })
+  fireEvent.click(await screen.findByText('gpt-4.1-mini'))
+  await waitFor(() =>
+    expect(api.get).toHaveBeenCalledWith('/api/option/model_pricing', {
+      params: new URLSearchParams({ model: 'gpt-4.1-mini', group: 'premium' }),
+    })
+  )
+})
 
 // A drag-select ends with mousedown/mouseup inside the row and the browser
 // then fires `click` on the row. Only that final `click` is dispatched here so
