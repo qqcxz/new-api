@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -61,15 +62,21 @@ func TestSetUpLoggerMasksQueryCredentials(t *testing.T) {
 }
 
 func TestAccessAndPanicLogsFollowLogRotation(t *testing.T) {
-	previousMode, previousWriter, previousErrorWriter := gin.Mode(), gin.DefaultWriter, gin.DefaultErrorWriter
-	previousLogDir := *common.LogDir
+	// The process logger owns the last file until exit. Let the parent own
+	// the directory so Windows can remove it after the child closes the file.
+	const logDirEnv = "NEW_API_TEST_ROTATION_DIR"
+	dir := os.Getenv(logDirEnv)
+	if dir == "" {
+		executable, err := os.Executable()
+		require.NoError(t, err)
+		cmd := exec.Command(executable, "-test.run=^TestAccessAndPanicLogsFollowLogRotation$")
+		cmd.Env = append(os.Environ(), logDirEnv+"="+t.TempDir())
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return
+	}
 	gin.SetMode(gin.TestMode)
-	*common.LogDir = t.TempDir()
-	t.Cleanup(func() {
-		gin.SetMode(previousMode)
-		gin.DefaultWriter, gin.DefaultErrorWriter = previousWriter, previousErrorWriter
-		*common.LogDir = previousLogDir
-	})
+	*common.LogDir = dir
 
 	logger.SetupLogger()
 	router := gin.New()
