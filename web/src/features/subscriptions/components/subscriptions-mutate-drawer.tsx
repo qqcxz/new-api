@@ -150,6 +150,7 @@ export function SubscriptionsMutateDrawer({
     }
   }, [open, currentRow, form])
 
+  // eslint-disable-next-line react-hooks/incompatible-library -- React Hook Form watch keeps the summary current as fields change.
   const durationUnit = form.watch('duration_unit')
   const resetPeriod = form.watch('quota_reset_period')
   // Gate "+ Create on Pancake" on the same checks the mint handler runs.
@@ -484,7 +485,9 @@ export function SubscriptionsMutateDrawer({
                         />
                       </FormControl>
                       <FormDescription>
-                        {t('0 means unlimited')}
+                        {t(
+                          'Purchases count toward each user’s limit even after expiry. Set to 0 for unlimited purchases.'
+                        )}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>

@@ -92,6 +92,15 @@ func TestTaskErrorPrivacy(t *testing.T) {
 	original.LocalError = false
 	settings.HideUpstreamError = false
 	assert.Same(t, original, service.ClientTaskError(c, original))
+
+	recorder = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	original.StatusCode = http.StatusBadGateway
+	original.Message = "dial tcp private-provider.example:8443: i/o timeout"
+	respondTaskError(c, original)
+	assert.Contains(t, recorder.Body.String(), "Network connection failed or server not responding")
+	assert.NotContains(t, recorder.Body.String(), "private-provider.example")
 }
 
 func TestUpstreamErrorPayloadPrivacy(t *testing.T) {

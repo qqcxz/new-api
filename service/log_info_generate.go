@@ -175,11 +175,16 @@ func appendStreamStatus(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, othe
 	outcome := ss.OutcomeSnapshot()
 	status := "ok"
 	missingTerminal := outcome.MissingTerminal()
+	emptyFailure := ss.EndedWithoutEvent()
 	if !ss.IsNormalEnd() || outcome.HasErrors ||
 		outcome.Response == relaycommon.ResponseOutcomeFailed ||
 		outcome.Response == relaycommon.ResponseOutcomeCancelled ||
-		outcome.Response == relaycommon.ResponseOutcomeIncomplete || missingTerminal {
+		outcome.Response == relaycommon.ResponseOutcomeIncomplete || missingTerminal || emptyFailure {
 		status = "error"
+	}
+	if emptyFailure {
+		// Charged on a channel that bills streams without output.
+		other.SetPublic("empty_failure", true)
 	}
 	streamInfo := map[string]any{
 		"status":     status,

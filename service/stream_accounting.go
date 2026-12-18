@@ -32,6 +32,7 @@ func maskStreamDiagnostic(ctx *gin.Context, info *relaycommon.RelayInfo, value s
 	if ctx != nil {
 		value = common.MaskSensitiveInfo(value, common.UpstreamAddresses(ctx)...)
 	}
+	value = common.PublicErrorText(value)
 	if len(value) > 4096 {
 		return strings.ToValidUTF8(value[:4096], "") + "…"
 	}

@@ -336,6 +336,7 @@ export function ChannelsTable() {
     hasPermission(user, 'channel', 'write')
   const reorderActive = reorderEnabled && canReorder
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Discard drag mode when its permission or sort conditions stop applying.
     if (!canReorder) setReorderEnabled(false)
   }, [canReorder])
   const reorderScope = JSON.stringify([
@@ -521,7 +522,11 @@ export function ChannelsTable() {
         ref={drag.root}
         role='region'
         aria-label={t('Channels')}
-        {...drag.rootEvents}
+        // eslint-disable-next-line react-hooks/refs -- Handlers read drag refs only when pointer events fire.
+        onPointerMove={drag.rootEvents.onPointerMove}
+        onPointerUp={drag.rootEvents.onPointerUp}
+        onPointerCancel={drag.rootEvents.onPointerCancel}
+        onLostPointerCapture={drag.rootEvents.onLostPointerCapture}
         className='relative h-full min-h-0 data-[priority-dragging=true]:select-none data-[priority-dragging=true]:[&_[data-sortable-id]]:pointer-events-none'
       >
         <DataTablePage
@@ -582,6 +587,7 @@ export function ChannelsTable() {
                 title: t('Group'),
                 options: groupFilterOptions,
                 singleSelect: true,
+                translateOptionLabels: false,
               },
             ],
             preActions: (

@@ -16,6 +16,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -283,7 +284,7 @@ func TestRelayStreamErrorAfterKeepAlive(t *testing.T) {
 			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, "https://provider.example")
 			common.SetContextKey(c, constant.ContextKeyUpstreamRequestOrigin, "https://provider.example")
 			apiError := types.NewErrorWithStatusCode(errors.New("upstream rejected input at https://provider.example/v1/messages"), types.ErrorCodeBadResponseStatusCode, http.StatusBadRequest)
-			writeRelayStreamError(c, format, apiError)
+			helper.StreamErrorData(c, format, apiError)
 			require.Equal(t, http.StatusOK, recorder.Code)
 			require.Equal(t, "text/event-stream", recorder.Header().Get("Content-Type"))
 			require.Contains(t, recorder.Body.String(), "upstream rejected input")
@@ -299,6 +300,27 @@ func TestRelayStreamErrorAfterKeepAlive(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStreamErrorDataProjectsHiddenUpstreamErrors(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	settings := operation_setting.GetGeneralSetting()
+	previous := *settings
+	t.Cleanup(func() { *settings = previous })
+	settings.HideUpstreamError, settings.UpstreamErrorMessage = true, "Please retry"
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/stream", nil)
+	helper.SetEventStreamHeaders(c)
+	apiError := types.NewErrorWithStatusCode(errors.New("PrivateProvider rejected the request"), types.ErrorCodeBadResponseStatusCode, 599)
+	helper.StreamErrorData(c, types.RelayFormatClaude, apiError)
+
+	assert.Contains(t, recorder.Body.String(), "Please retry")
+	assert.NotContains(t, recorder.Body.String(), "PrivateProvider")
+	status, ok := common.GetContextKeyType[*relaycommon.StreamStatus](c, constant.ContextKeyResponseStreamStatus)
+	require.True(t, ok)
+	assert.Equal(t, types.ErrorCodeBadResponseStatusCode, types.ErrorCode(status.OutcomeSnapshot().ErrorCode))
 }
 
 func TestStreamKeepAliveCancellation(t *testing.T) {
