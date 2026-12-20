@@ -85,6 +85,62 @@ it('allows registration without sending mail when email verification is off', as
   expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
 })
 
+it.each([
+  { search: '?aff=aB8d', cached: 'old1', expected: 'aB8d', verify: true },
+  { search: '', cached: 'aB8d', expected: 'aB8d', verify: false },
+  { search: '', cached: '', expected: '', verify: false },
+])(
+  'submits the referral for search "$search" and cached code "$cached" with verification $verify',
+  async ({ search, cached, expected, verify }) => {
+    const previousURL = window.location.href
+    const previousCode = window.localStorage.getItem('aff')
+    try {
+      window.history.replaceState(null, '', `/sign-up${search}`)
+      window.localStorage.setItem('aff', cached)
+      const post = vi
+        .spyOn(api, 'post')
+        .mockResolvedValue({ data: { success: false } })
+      const user = userEvent.setup()
+      await renderAuthPage(SignUp, { email_verification: verify })
+      await user.type(
+        screen.getByPlaceholderText('Enter your username'),
+        'invitee'
+      )
+      await user.type(
+        screen.getByPlaceholderText(/Enter password/),
+        'Register-123'
+      )
+      await user.type(
+        screen.getByPlaceholderText('Confirm password'),
+        'Register-123'
+      )
+      if (verify) {
+        await user.type(
+          screen.getByRole('textbox', { name: /email/i }),
+          'user@example.org'
+        )
+        await user.type(
+          screen.getByPlaceholderText('Verification code'),
+          '123456'
+        )
+      }
+      await user.click(screen.getByRole('button', { name: 'Create account' }))
+      expect(post).toHaveBeenCalledWith(
+        '/api/user/register',
+        expect.objectContaining({
+          aff_code: expected,
+          verification_code: verify ? '123456' : undefined,
+        }),
+        expect.anything()
+      )
+    } finally {
+      window.history.replaceState(null, '', previousURL)
+      if (previousCode === null) window.localStorage.removeItem('aff')
+      else window.localStorage.setItem('aff', previousCode)
+    }
+  }
+)
+
 it('does not offer a reset email on a direct visit when password login is off', async () => {
   await renderAuthPage(ForgotPassword, { password_login_enabled: false })
   expect(screen.queryByRole('button', { name: 'Send reset email' })).toBeNull()

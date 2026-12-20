@@ -420,6 +420,10 @@ func GetUser(c *gin.Context) {
 		common.ApiErrorT(c, "No permission to access users of same or higher level")
 		return
 	}
+	if err := model.LoadInviteeCounts(model.DB, user); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	user.AdminPermissions = authz.Capabilities(user.Id, user.Role)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

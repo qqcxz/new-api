@@ -400,6 +400,34 @@ func GetMaxUserId() int {
 	return user.Id
 }
 
+// LoadInviteeCounts uses the same non-deleted users as the referral list.
+// The legacy aff_count column only tracked paid registration bonuses.
+func LoadInviteeCounts(tx *gorm.DB, users ...*User) error {
+	if len(users) == 0 {
+		return nil
+	}
+	ids := make([]int, len(users))
+	for i, user := range users {
+		ids[i] = user.Id
+	}
+	var totals []struct {
+		InviterID int
+		Total     int
+	}
+	if err := tx.Model(&User{}).Select("inviter_id, COUNT(*) AS total").
+		Where("inviter_id IN ?", ids).Group("inviter_id").Scan(&totals).Error; err != nil {
+		return err
+	}
+	counts := make(map[int]int, len(totals))
+	for _, row := range totals {
+		counts[row.InviterID] = row.Total
+	}
+	for _, user := range users {
+		user.AffCount = counts[user.Id]
+	}
+	return nil
+}
+
 func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (users []*User, total int64, err error) {
 	// Start transaction
 	tx := DB.Begin()
@@ -422,6 +450,9 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 	// Get paginated users within same transaction
 	order := resolveUserSortOptions(sortOptions)
 	err = order.Apply(tx.Unscoped()).Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Omit("password", "access_token").Find(&users).Error
+	if err == nil {
+		err = LoadInviteeCounts(tx, users...)
+	}
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
@@ -491,6 +522,9 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	// 获取分页数据
 	order := resolveUserSortOptions(sortOptions)
 	err = order.Apply(query.Omit("password", "access_token")).Limit(num).Offset(startIdx).Find(&users).Error
+	if err == nil {
+		err = LoadInviteeCounts(tx, users...)
+	}
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
@@ -528,10 +562,13 @@ func GetSelfUserById(id int) (*User, error) {
 		User
 		HasPassword bool `gorm:"column:has_password"`
 	}
-	err := DB.Model(&User{}).Select([]string{
+	err := DB.Model(&User{}).Joins(
+		"CROSS JOIN (SELECT COUNT(*) AS invitee_count FROM ? WHERE inviter_id = ? AND deleted_at IS NULL) AS referrals",
+		clause.Table{Name: clause.CurrentTable}, id,
+	).Select([]string{
 		"id", "username", "display_name", "role", "status", "email",
 		"github_id", "discord_id", "oidc_id", "wechat_id", "telegram_id",
-		"group", "quota", "used_quota", "request_count", "aff_code", "aff_count",
+		"group", "quota", "used_quota", "request_count", "aff_code", "referrals.invitee_count AS aff_count",
 		"aff_quota", "aff_history", "inviter_id", "linux_do_id", "setting",
 		"stripe_customer", "auth_version",
 		"CASE WHEN password <> '' THEN 1 ELSE 0 END AS has_password",
@@ -571,7 +608,6 @@ func HardDeleteUserById(id int) (int64, error) {
 
 func inviteUser(inviterId int) error {
 	result := DB.Model(&User{}).Where("id = ?", inviterId).Updates(map[string]any{
-		"aff_count":   gorm.Expr("aff_count + ?", 1),
 		"aff_quota":   gorm.Expr("aff_quota + ?", common.QuotaForInviter),
 		"aff_history": gorm.Expr("aff_history + ?", common.QuotaForInviter),
 	})

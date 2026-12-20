@@ -1124,6 +1124,83 @@ func TestOAuthBindIgnoresLegacyGitHubUsernames(t *testing.T) {
 	}
 }
 
+func TestPasswordRegistrationReferralCounts(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	oldRegister, oldPassword, oldVerification := common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled
+	oldNew, oldInvitee, oldInviter := common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter
+	common.RegisterEnabled, common.PasswordRegisterEnabled = true, true
+	common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter = 0, 0, 0
+	const email = "invitee@example.org"
+	t.Cleanup(func() {
+		common.RegisterEnabled, common.PasswordRegisterEnabled, common.EmailVerificationEnabled = oldRegister, oldPassword, oldVerification
+		common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter = oldNew, oldInvitee, oldInviter
+		common.DeleteKey(email, common.EmailVerificationPurpose)
+	})
+	inviter := model.User{Username: "inviter", AffCode: "aB8d", AffQuota: 125000, AffHistoryQuota: 250000}
+	require.NoError(t, db.Create(&inviter).Error)
+	for _, tc := range []struct {
+		name, code    string
+		verify        bool
+		wantID, count int
+	}{
+		{"direct", "", false, 0, 0},
+		{"invalid", "bad1", false, 0, 0},
+		{"invited", "aB8d", false, inviter.Id, 1},
+		{"verified", "aB8d", true, inviter.Id, 2},
+	} {
+		common.EmailVerificationEnabled = tc.verify
+		input := model.User{Username: tc.name, Password: "Test-password-123", AffCode: tc.code}
+		if tc.verify {
+			input.Email, input.VerificationCode = email, "123456"
+			common.RegisterVerificationCodeWithKey(email, input.VerificationCode, common.EmailVerificationPurpose)
+		}
+		body, err := common.Marshal(input)
+		require.NoError(t, err)
+		res := securityEnrollmentRequest(http.MethodPost, "/api/user/register", string(body), "", service.AuthIdentity{}, Register)
+		require.Contains(t, res.Body.String(), `"success":true`, tc.name)
+		var stored model.User
+		require.NoError(t, db.First(&stored, "username = ?", tc.name).Error)
+		assert.Equal(t, tc.wantID, stored.InviterId, tc.name)
+		profile, err := model.GetSelfUserById(inviter.Id)
+		require.NoError(t, err)
+		assert.Equal(t, tc.count, profile.AffCount, tc.name)
+		assert.Equal(t, 125000, profile.AffQuota)
+		assert.Equal(t, 250000, profile.AffHistoryQuota)
+		if tc.verify {
+			assert.False(t, common.VerifyCodeWithKey(email, input.VerificationCode, common.EmailVerificationPurpose))
+			require.NoError(t, db.Delete(&stored).Error)
+		}
+	}
+	// A soft-deleted invitee must not appear in the list or any total.
+	res := securityEnrollmentRequest(http.MethodGet, "/api/user/aff", "", "", service.AuthIdentity{UserID: inviter.Id}, GetAffCode)
+	var referral struct {
+		Data struct {
+			Invitees []model.User `json:"invited_users"`
+		}
+	}
+	require.NoError(t, common.Unmarshal(res.Body.Bytes(), &referral))
+	require.Len(t, referral.Data.Invitees, 1)
+	assert.Equal(t, "invited", referral.Data.Invitees[0].Username)
+	users, _, err := model.GetAllUsers(&common.PageInfo{Page: 1, PageSize: 2}, model.NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	require.Len(t, users, 2)
+	assert.Equal(t, 1, users[0].AffCount)
+	assert.Zero(t, users[1].AffCount)
+	users, _, err = model.SearchUsers("inviter", "", nil, nil, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, users, 1)
+	assert.Equal(t, 1, users[0].AffCount)
+
+	rec := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(rec)
+	ctx.Set("role", common.RoleRootUser)
+	ctx.Params = gin.Params{{Key: "id", Value: fmt.Sprint(inviter.Id)}}
+	GetUser(ctx)
+	var detail struct{ Data model.User }
+	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &detail))
+	assert.Equal(t, 1, detail.Data.AffCount)
+}
+
 func TestOAuthRegistrationPersistsInviter(t *testing.T) {
 	db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.Log{})
 	oldDB, oldLogDB := model.DB, model.LOG_DB
@@ -1140,13 +1217,13 @@ func TestOAuthRegistrationPersistsInviter(t *testing.T) {
 		common.RedisEnabled, common.RegisterEnabled = oldRedis, oldRegister
 		common.QuotaForNewUser, common.QuotaForInvitee, common.QuotaForInviter = oldNew, oldInvitee, oldInviter
 	})
-	inviter := model.User{Username: "inviter", AffCode: "valid-aff", Status: common.UserStatusEnabled}
+	inviter := model.User{Username: "inviter", AffCode: "aB8d", Status: common.UserStatusEnabled}
 	require.NoError(t, db.Create(&inviter).Error)
 	for _, tc := range []struct {
 		name, code string
 		want       int
 	}{
-		{"valid", "valid-aff", inviter.Id}, {"missing", "", 0}, {"invalid", "unknown-aff", 0},
+		{"valid", inviter.AffCode, inviter.Id}, {"missing", "", 0}, {"invalid", "unknown-aff", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -1158,11 +1235,16 @@ func TestOAuthRegistrationPersistsInviter(t *testing.T) {
 			require.NoError(t, db.First(&stored, created.Id).Error)
 			assert.Equal(t, tc.want, stored.InviterId)
 			assert.Equal(t, identity.ProviderUserID, stored.GitHubId)
-			existing, _, err := findOrCreateOAuthUser(ctx, provider, identity, &oauth.OAuthToken{}, "valid-aff")
+			existing, _, err := findOrCreateOAuthUser(ctx, provider, identity, &oauth.OAuthToken{}, inviter.AffCode)
 			require.NoError(t, err)
 			assert.Equal(t, created.Id, existing.Id)
 			require.NoError(t, db.First(&stored, created.Id).Error)
 			assert.Equal(t, tc.want, stored.InviterId, "login must not reassign the inviter")
+			if tc.want != 0 {
+				profile, err := model.GetSelfUserById(inviter.Id)
+				require.NoError(t, err)
+				assert.Equal(t, 1, profile.AffCount, "repeat login must not count twice")
+			}
 		})
 	}
 }
