@@ -442,25 +442,21 @@ func TransferAffQuota(c *gin.Context) {
 		return
 	}
 
-	id := c.GetInt("id")
-	user, err := model.GetUserById(id, true)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
 	tran := TransferAffQuotaRequest{}
 	if err := c.ShouldBindJSON(&tran); err != nil {
-		common.ApiError(c, err)
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	err = user.TransferAffQuotaToQuota(tran.Quota)
+	user := model.User{Id: c.GetInt("id")}
+	err := user.TransferAffQuotaToQuota(tran.Quota)
 	var message *common.Message
 	if errors.As(err, &message) {
 		common.ApiError(c, err)
 		return
 	}
 	if err != nil {
-		common.ApiErrorT(c, "Transfer failed {{error}}", map[string]any{"error": err.Error()})
+		common.SysError(common.LogText("referral transfer failed for user %d: %s", user.Id, err.Error()))
+		common.ApiErrorT(c, "Transfer failed")
 		return
 	}
 	common.ApiSuccessT(c, "Transfer successful", nil)

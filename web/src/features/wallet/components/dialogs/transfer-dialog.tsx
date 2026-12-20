@@ -24,15 +24,11 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  formatQuota,
-  parseQuotaFromDollars,
-  quotaUnitsToDollars,
-} from '@/lib/format'
-import {
-  DEFAULT_CURRENCY_CONFIG,
-  useSystemConfigStore,
-} from '@/stores/system-config-store'
+import { toIntlLocale } from '@/i18n/languages'
+import { parseQuotaFromDollars } from '@/lib/format'
+import { useSystemConfigStore } from '@/stores/system-config-store'
+
+import { formatReferralQuota, referralInputAmount } from '../../lib/affiliate'
 
 interface TransferDialogProps {
   open: boolean
@@ -49,31 +45,42 @@ export function TransferDialog({
   availableQuota,
   transferring,
 }: TransferDialogProps) {
-  const { t } = useTranslation()
-  const currencyConfig = useSystemConfigStore((state) => state.config.currency)
-  const minimumQuota = Math.ceil(
-    currencyConfig.quotaPerUnit > 0
-      ? currencyConfig.quotaPerUnit
-      : DEFAULT_CURRENCY_CONFIG.quotaPerUnit
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const tokensOnly = useSystemConfigStore(
+    (state) => state.config.currency.quotaDisplayType === 'TOKENS'
   )
-  const minimumAmount = quotaUnitsToDollars(minimumQuota)
-  const maximumAmount = quotaUnitsToDollars(availableQuota)
-  const [amount, setAmount] = useState(minimumAmount)
-  const transferQuota = parseQuotaFromDollars(amount)
+  const minimumAmount = referralInputAmount(1)
+  const maximumAmount = referralInputAmount(availableQuota)
+  const [amount, setAmount] = useState(String(maximumAmount))
+  const value = Number(amount)
+  const fractionalTokens = tokensOnly && !Number.isInteger(value)
+  const transferQuota =
+    value === maximumAmount ? availableQuota : parseQuotaFromDollars(value)
   const canTransfer =
-    Number.isFinite(amount) &&
-    transferQuota >= minimumQuota &&
+    Number.isFinite(value) &&
+    !fractionalTokens &&
+    value >= minimumAmount &&
+    value <= maximumAmount &&
+    Number.isSafeInteger(transferQuota) &&
+    transferQuota > 0 &&
     transferQuota <= availableQuota
+  let hint = `${t('Minimum:')} ${formatReferralQuota(1, locale)}`
+  if (value > maximumAmount) hint = t('Invitation quota is insufficient!')
+  else if (fractionalTokens) hint = t('Amount must be a whole number')
+  else if (canTransfer && value !== referralInputAmount(transferQuota)) {
+    hint = `${t('Transfer Amount')} ${formatReferralQuota(transferQuota, locale)}`
+  }
 
   useEffect(() => {
     if (open) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setAmount(minimumAmount)
+      setAmount(String(maximumAmount))
     }
-  }, [minimumAmount, open])
+  }, [maximumAmount, open])
 
   const handleConfirm = async () => {
-    if (!canTransfer) return
+    if (transferring || !canTransfer) return
 
     const success = await onConfirm(transferQuota)
     if (success) {
@@ -84,7 +91,8 @@ export function TransferDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={transferring ? undefined : onOpenChange}
+      showCloseButton={!transferring}
       title={t('Transfer Rewards')}
       description={t('Move affiliate rewards to your main balance')}
       contentClassName='max-sm:w-[calc(100vw-1.5rem)] sm:max-w-md'
@@ -117,7 +125,7 @@ export function TransferDialog({
             {t('Available Rewards')}
           </Label>
           <div className='text-2xl font-semibold'>
-            {formatQuota(availableQuota)}
+            {formatReferralQuota(availableQuota, locale)}
           </div>
         </div>
 
@@ -132,14 +140,20 @@ export function TransferDialog({
             id='transfer-amount'
             type='number'
             value={amount}
-            onChange={(e) => setAmount(Number(e.target.value))}
+            onChange={(e) => setAmount(e.target.value)}
+            disabled={transferring}
+            aria-invalid={!canTransfer}
+            aria-describedby='transfer-amount-help'
             min={minimumAmount}
             max={maximumAmount}
-            step={minimumAmount}
+            step={tokensOnly ? 1 : 'any'}
             className='font-mono text-lg'
           />
-          <p className='text-muted-foreground text-xs'>
-            {t('Minimum:')} {formatQuota(minimumQuota)}
+          <p
+            id='transfer-amount-help'
+            className='text-muted-foreground text-xs'
+          >
+            {hint}
           </p>
         </div>
       </div>

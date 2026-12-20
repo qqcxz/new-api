@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/fxamacker/cbor/v2"
 	"github.com/gin-gonic/gin"
@@ -1199,6 +1200,40 @@ func TestPasswordRegistrationReferralCounts(t *testing.T) {
 	var detail struct{ Data model.User }
 	require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &detail))
 	assert.Equal(t, 1, detail.Data.AffCount)
+}
+
+func TestReferralTransferUsesAuthenticatedWallet(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	confirmPaymentComplianceForTest(t)
+	owner := model.User{Username: "owner", AffCode: "own1", AffQuota: 125000, AffHistoryQuota: 250000}
+	require.NoError(t, db.Create(&owner).Error)
+	other := model.User{Username: "other", AffCode: "oth1", AffQuota: 125000}
+	require.NoError(t, db.Create(&other).Error)
+	body := fmt.Sprintf(`{"quota":125000,"id":%d,"user_id":%d}`, other.Id, other.Id)
+	for _, tc := range []struct {
+		confirmed bool
+		body      string
+		success   bool
+	}{
+		{false, body, false},
+		{true, `{"quota":0}`, false},
+		{true, `{"quota":0.25}`, false},
+		{true, body, true},
+		{true, body, false},
+	} {
+		operation_setting.GetPaymentSetting().ComplianceConfirmed = tc.confirmed
+		res := securityEnrollmentRequest(http.MethodPost, "/api/user/aff_transfer", tc.body, "", service.AuthIdentity{UserID: owner.Id}, TransferAffQuota)
+		var result struct{ Success bool }
+		require.NoError(t, common.Unmarshal(res.Body.Bytes(), &result))
+		assert.Equal(t, tc.success, result.Success, res.Body.String())
+	}
+	require.NoError(t, db.First(&owner, owner.Id).Error)
+	assert.Equal(t, 125000, owner.Quota)
+	assert.Zero(t, owner.AffQuota)
+	assert.Equal(t, 250000, owner.AffHistoryQuota)
+	require.NoError(t, db.First(&other, other.Id).Error)
+	assert.Zero(t, other.Quota)
+	assert.Equal(t, 125000, other.AffQuota)
 }
 
 func TestOAuthRegistrationPersistsInviter(t *testing.T) {

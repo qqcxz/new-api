@@ -22,12 +22,15 @@ import { useTranslation } from 'react-i18next'
 
 import { Card, CardContent } from '@/components/ui/card'
 import { IconBadge } from '@/components/ui/icon-badge'
-import { formatQuota } from '@/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 
+import { formatReferralQuota } from '../lib/affiliate'
 import type { UserWalletData } from '../types'
 
 export function ReferralSummaryCard({ user }: { user: UserWalletData | null }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
 
   return (
     <Link
@@ -56,7 +59,7 @@ export function ReferralSummaryCard({ user }: { user: UserWalletData | null }) {
                 {t('Transferable Rebate Quota')}
               </div>
               <div className='font-semibold'>
-                {formatQuota(user?.aff_quota ?? 0)}
+                {formatReferralQuota(user?.aff_quota ?? 0, locale)}
               </div>
             </div>
             <div>
@@ -64,14 +67,16 @@ export function ReferralSummaryCard({ user }: { user: UserWalletData | null }) {
                 {t('Total Rebate Quota')}
               </div>
               <div className='font-semibold'>
-                {formatQuota(user?.aff_history_quota ?? 0)}
+                {formatReferralQuota(user?.aff_history_quota ?? 0, locale)}
               </div>
             </div>
             <div>
               <div className='text-muted-foreground text-xs'>
                 {t('Number of Invitees')}
               </div>
-              <div className='font-semibold'>{user?.aff_count ?? 0}</div>
+              <div className='font-semibold'>
+                {formatNumber(user?.aff_count ?? 0, locale)}
+              </div>
             </div>
           </div>
           <span className='inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium'>

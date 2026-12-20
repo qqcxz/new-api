@@ -21,6 +21,9 @@ import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
 import { getSelf } from '@/lib/api'
+import { handleServerError } from '@/lib/handle-server-error'
+import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
@@ -43,49 +46,78 @@ export function ReferralPage() {
   } = useAffiliate()
 
   const fetchUser = useCallback(async () => {
+    setUserLoading(true)
     try {
-      const response = await getSelf()
-      if (response.success && response.data) {
-        setUser(response.data as UserWalletData)
+      const response = requireServerSuccess(await getSelf())
+      const wallet: UserWalletData = response.data
+      if (!wallet) throw new Error(t('Failed to fetch user information'))
+      setUser(wallet)
+      const { auth } = useAuthStore.getState()
+      if (auth.user?.id === wallet.id) {
+        auth.setUser({
+          ...auth.user,
+          quota: wallet.quota,
+          aff_quota: wallet.aff_quota,
+          aff_history_quota: wallet.aff_history_quota,
+          aff_count: wallet.aff_count,
+        })
       }
     } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error('Failed to fetch user data:', error)
+      handleServerError(error, t('Failed to fetch user information'))
     } finally {
       setUserLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
-    void fetchUser()
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) void fetchUser()
+    })
+    return () => {
+      cancelled = true
+    }
   }, [fetchUser])
 
   const handleTransfer = async (quota: number) => {
     const success = await transferQuota(quota)
-    if (success) await fetchUser()
-    return success
+    if (!success) return false
+    // A failed balance refresh must not invite a second transfer.
+    setUser(
+      (current) =>
+        current && {
+          ...current,
+          aff_quota: current.aff_quota - quota,
+          quota: current.quota + quota,
+        }
+    )
+    void fetchUser()
+    return true
   }
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>
-        {t('Invitation Rewards')}
-      </SectionPageLayout.Title>
-      <SectionPageLayout.Content>
-        <div className='mx-auto w-full max-w-6xl space-y-4'>
-          <AffiliateRewardsCard
-            user={user}
-            affiliateLink={affiliateLink}
-            rewardPercentage={rewardPercentage}
-            invitedUsers={invitedUsers}
-            onTransfer={() => setTransferDialogOpen(true)}
-            complianceConfirmed={
-              topupInfo?.payment_compliance_confirmed === true
-            }
-            loading={affiliateLoading || userLoading}
-          />
-        </div>
-      </SectionPageLayout.Content>
+    <>
+      <SectionPageLayout>
+        <SectionPageLayout.Title>
+          {t('Invitation Rewards')}
+        </SectionPageLayout.Title>
+        <SectionPageLayout.Content>
+          <div className='mx-auto w-full max-w-6xl space-y-4'>
+            <AffiliateRewardsCard
+              user={user}
+              affiliateLink={affiliateLink}
+              rewardPercentage={rewardPercentage}
+              invitedUsers={invitedUsers}
+              onTransfer={() => setTransferDialogOpen(true)}
+              complianceConfirmed={
+                topupInfo?.payment_compliance_confirmed === true
+              }
+              loading={affiliateLoading || (userLoading && !user)}
+              transferPending={transferring || userLoading}
+            />
+          </div>
+        </SectionPageLayout.Content>
+      </SectionPageLayout>
       <TransferDialog
         open={transferDialogOpen}
         onOpenChange={setTransferDialogOpen}
@@ -93,6 +125,6 @@ export function ReferralPage() {
         availableQuota={user?.aff_quota ?? 0}
         transferring={transferring}
       />
-    </SectionPageLayout>
+    </>
   )
 }

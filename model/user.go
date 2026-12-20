@@ -621,43 +621,33 @@ func inviteUser(inviterId int) error {
 }
 
 func (user *User) TransferAffQuotaToQuota(quota int) error {
-	// 检查quota是否小于最小额度
-	if float64(quota) < common.QuotaPerUnit {
-		return common.NewMessage("Minimum transfer quota is {{min}}!", map[string]any{"min": logger.FormatQuota(common.QuotaFromFloat(common.QuotaPerUnit))})
+	if user.Id <= 0 || quota <= 0 {
+		return common.NewMessage("Invalid parameters")
 	}
-
-	// 开始数据库事务
-	tx := DB.Begin()
-	if tx.Error != nil {
-		return tx.Error
+	if quota > common.MaxWalletQuota {
+		return ErrWalletQuotaLimitExceeded
 	}
-	defer tx.Rollback() // 确保在函数退出时事务能回滚
-
-	// 加锁查询用户以确保数据一致性
-	err := lockForUpdate(tx).First(user, user.Id).Error
-	if err != nil {
-		return err
+	// Guard both balances in the same write, including on SQLite without FOR UPDATE.
+	result := DB.Model(&User{}).
+		Where("id = ? AND aff_quota >= ? AND quota <= ?", user.Id, quota, common.MaxWalletQuota-quota).
+		Updates(map[string]any{
+			"aff_quota": gorm.Expr("aff_quota - ?", quota),
+			"quota":     gorm.Expr("quota + ?", quota),
+		})
+	if result.Error != nil {
+		return result.Error
 	}
-
-	// 再次检查用户的AffQuota是否足够
-	if user.AffQuota < quota {
+	if result.RowsAffected == 0 {
+		var current User
+		if err := DB.Select("quota").First(&current, user.Id).Error; err != nil {
+			return err
+		}
+		if current.Quota > common.MaxWalletQuota-quota {
+			return ErrWalletQuotaLimitExceeded
+		}
 		return common.NewMessage("Invitation quota is insufficient!")
 	}
-
-	// 更新用户额度
-	user.AffQuota -= quota
-	user.Quota += quota
-
-	// 保存用户状态
-	if err := tx.Save(user).Error; err != nil {
-		return err
-	}
-
-	// 提交事务
-	if err := tx.Commit().Error; err != nil {
-		return err
-	}
-	rearmWalletQuotaReminderIfRecovered(user.Id)
+	syncCreditUserQuotaCache(user.Id, quota, common.LogText("referral transfer"))
 	return nil
 }
 

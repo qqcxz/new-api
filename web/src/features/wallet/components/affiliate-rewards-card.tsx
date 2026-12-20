@@ -31,8 +31,10 @@ import { Card, CardContent } from '@/components/ui/card'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatQuota } from '@/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 
+import { formatReferralQuota } from '../lib/affiliate'
 import type { UserWalletData } from '../types'
 
 interface AffiliateRewardsCardProps {
@@ -41,6 +43,7 @@ interface AffiliateRewardsCardProps {
   rewardPercentage: number
   invitedUsers: { username: string; created_at: number }[]
   onTransfer: () => void
+  transferPending: boolean
   complianceConfirmed?: boolean
   loading?: boolean
 }
@@ -51,10 +54,12 @@ export function AffiliateRewardsCard({
   rewardPercentage,
   invitedUsers,
   onTransfer,
+  transferPending,
   complianceConfirmed = true,
   loading,
 }: AffiliateRewardsCardProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   if (loading) {
     return (
       <div className='space-y-4'>
@@ -87,7 +92,7 @@ export function AffiliateRewardsCard({
   const stats = [
     {
       label: t('Total Rebate Quota'),
-      value: formatQuota(user?.aff_history_quota ?? 0),
+      value: formatReferralQuota(user?.aff_history_quota ?? 0, locale),
       icon: CircleDollarSign,
       highlighted: false,
     },
@@ -99,7 +104,7 @@ export function AffiliateRewardsCard({
     },
     {
       label: t('Number of Invitees'),
-      value: String(user?.aff_count ?? 0),
+      value: formatNumber(user?.aff_count ?? 0, locale),
       icon: UsersRound,
       highlighted: false,
     },
@@ -204,11 +209,11 @@ export function AffiliateRewardsCard({
           </div>
           <div className='flex items-center justify-between gap-3 sm:justify-end'>
             <span className='text-lg font-semibold tabular-nums'>
-              {formatQuota(user?.aff_quota ?? 0)}
+              {formatReferralQuota(user?.aff_quota ?? 0, locale)}
             </span>
             <Button
               onClick={onTransfer}
-              disabled={!hasRewards || !complianceConfirmed}
+              disabled={!hasRewards || !complianceConfirmed || transferPending}
               size='sm'
             >
               <CircleDollarSign aria-hidden='true' />
