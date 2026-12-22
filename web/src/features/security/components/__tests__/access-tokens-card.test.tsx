@@ -656,3 +656,30 @@ describe('access tokens card', () => {
     )
   })
 })
+
+it('refreshes expired token labels when returning to the tab without a new request', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(NOW * 1000)
+    list = {
+      items: [
+        tokenItem({ name: 'temporary', expires_at: NOW + 2 }),
+        tokenItem({ id: 9, name: 'permanent', expires_at: 0 }),
+      ],
+      legacy: null,
+    }
+    const client = renderCard()
+    await screen.findByText('temporary')
+    expect(screen.queryByText('Expired')).toBeNull()
+    vi.setSystemTime((NOW + 2) * 1000)
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(screen.getByText('Expired')).toBeVisible()
+    expect(screen.getByText('Never expires')).toBeVisible()
+    cleanup()
+    client.clear()
+  } finally {
+    vi.useRealTimers()
+  }
+})

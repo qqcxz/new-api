@@ -45,6 +45,7 @@ import {
 } from '@/components/ui/sheet'
 import { SecureVerificationDialog } from '@/features/auth/secure-verification'
 import { AuditLogViewer } from '@/features/usage-logs/audit/components/audit-log-viewer'
+import { useExpiryClock } from '@/hooks/use-expiry-clock'
 import { toIntlLocale } from '@/i18n/languages'
 
 import type { AccessTokenItem as AccessToken } from '../api'
@@ -89,7 +90,11 @@ export function AccessTokensCard() {
     [catalog]
   )
   const atLimit = !!list && !!catalog && list.items.length >= catalog.max_tokens
-  const now = Date.now()
+  const deadlines = useMemo(
+    () => list?.items.map((item) => item.expires_at * 1000) ?? [],
+    [list]
+  )
+  const now = useExpiryClock(deadlines)
 
   const confirmRevoke = async () => {
     const target = revokeTarget
