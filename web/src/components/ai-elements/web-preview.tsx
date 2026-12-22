@@ -24,7 +24,6 @@ import {
   createContext,
   type ReactNode,
   useContext,
-  useEffect,
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -163,15 +162,11 @@ export const WebPreviewUrl = ({
 }: WebPreviewUrlProps) => {
   const { t } = useTranslation()
   const { url, setUrl } = useWebPreview()
-  const [inputValue, setInputValue] = useState(url)
-
-  // Sync input value with context URL when it changes externally
-  useEffect(() => {
-    setInputValue(url)
-  }, [url])
+  const [draft, setDraft] = useState({ url, value: url })
+  if (draft.url !== url) setDraft({ url, value: url })
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setInputValue(event.target.value)
+    setDraft({ url, value: event.target.value })
     onChange?.(event)
   }
 
@@ -186,10 +181,10 @@ export const WebPreviewUrl = ({
   return (
     <Input
       className='h-8 flex-1 text-sm'
-      onChange={onChange ?? handleChange}
+      onChange={handleChange}
       onKeyDown={handleKeyDown}
       placeholder={t('Enter URL...')}
-      value={value ?? inputValue}
+      value={value ?? draft.value}
       {...props}
     />
   )
@@ -202,20 +197,43 @@ export type WebPreviewBodyProps = ComponentProps<'iframe'> & {
 export const WebPreviewBody = ({
   className,
   loading,
+  sandbox,
   src,
   ...props
 }: WebPreviewBodyProps) => {
   const { t } = useTranslation()
   const { url } = useWebPreview()
 
+  const requested = sandbox?.split(/\s+/)
+  const permissions = ['allow-scripts', 'allow-forms']
+    .filter((permission) => !requested || requested.includes(permission))
+    .join(' ')
+  const source = src ?? url
+  let safeSrc: string | undefined
+  try {
+    const target = new URL(source, window.location.href)
+    if (
+      ['http:', 'https:', 'blob:', 'about:'].includes(target.protocol) &&
+      !target.username &&
+      !target.password
+    ) {
+      safeSrc = source
+    }
+  } catch {
+    // Leave malformed addresses blank.
+  }
+
   return (
     <div className='flex-1'>
       <iframe
-        className={cn('size-full', className)}
-        sandbox='allow-scripts allow-same-origin allow-forms allow-popups allow-presentation'
-        src={(src ?? url) || undefined}
         title={t('Preview')}
         {...props}
+        className={cn('size-full', className)}
+        key={permissions}
+        sandbox={permissions}
+        allow="camera 'none'; microphone 'none'"
+        referrerPolicy='no-referrer'
+        src={safeSrc || undefined}
       />
       {loading}
     </div>
@@ -238,6 +256,7 @@ export const WebPreviewConsole = ({
 }: WebPreviewConsoleProps) => {
   const { t } = useTranslation()
   const { consoleOpen, setConsoleOpen } = useWebPreview()
+  const counts = new Map<string, number>()
 
   return (
     <Collapsible
@@ -272,22 +291,31 @@ export const WebPreviewConsole = ({
           {logs.length === 0 ? (
             <p className='text-muted-foreground'>{t('No console output')}</p>
           ) : (
-            logs.map((log, index) => (
-              <div
-                className={cn(
-                  'text-xs',
-                  log.level === 'error' && 'text-destructive',
-                  log.level === 'warn' && 'text-warning',
-                  log.level === 'log' && 'text-foreground'
-                )}
-                key={`${log.timestamp.getTime()}-${index}`}
-              >
-                <span className='text-muted-foreground'>
-                  {dayjs(log.timestamp).format('HH:mm:ss')}
-                </span>{' '}
-                {log.message}
-              </div>
-            ))
+            logs.map((log) => {
+              const identity = [
+                log.timestamp.getTime(),
+                log.level,
+                log.message,
+              ].join(':')
+              const occurrence = counts.get(identity) ?? 0
+              counts.set(identity, occurrence + 1)
+              return (
+                <div
+                  className={cn(
+                    'text-xs',
+                    log.level === 'error' && 'text-destructive',
+                    log.level === 'warn' && 'text-warning',
+                    log.level === 'log' && 'text-foreground'
+                  )}
+                  key={`${identity}:${occurrence}`}
+                >
+                  <span className='text-muted-foreground'>
+                    {dayjs(log.timestamp).format('HH:mm:ss')}
+                  </span>{' '}
+                  {log.message}
+                </div>
+              )
+            })
           )}
           {children}
         </div>
