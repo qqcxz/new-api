@@ -71,10 +71,12 @@ export async function patchPlanStatus(
 // ============================================================================
 
 export async function getUserSubscriptions(
-  userId: number
+  userId: number,
+  signal?: AbortSignal
 ): Promise<ApiResponse<UserSubscriptionRecord[]>> {
   const res = await api.get(
-    `/api/subscription/admin/users/${userId}/subscriptions`
+    `/api/subscription/admin/users/${userId}/subscriptions`,
+    { signal, disableDuplicate: Boolean(signal) }
   )
   return res.data
 }
