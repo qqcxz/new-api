@@ -32,10 +32,9 @@ import {
   ModelCardGrid,
   ModelDetailsDrawer,
 } from './components'
-import { EXCLUDED_GROUPS, VIEW_MODES } from './constants'
+import { EXCLUDED_GROUPS, FILTER_ALL, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
-import { filterByGroup } from './lib/filters'
 
 export function Pricing() {
   const { t } = useTranslation()
@@ -89,10 +88,15 @@ export function Pricing() {
     setSelectedModelName(modelName)
   }, [])
 
-  const selectedModel = useMemo(() => {
-    const model = models.find((m) => m.model_name === selectedModelName)
-    return model ? filterByGroup([model], groupFilter)[0] : undefined
-  }, [models, selectedModelName, groupFilter])
+  const selectedModel = useMemo(
+    () =>
+      models.find(
+        (m) =>
+          m.model_name === selectedModelName &&
+          (groupFilter === FILTER_ALL || m.enable_groups?.includes(groupFilter))
+      ),
+    [models, selectedModelName, groupFilter]
+  )
 
   const availableGroups = useMemo(
     () =>
@@ -264,6 +268,7 @@ export function Pricing() {
                 if (!open) setSelectedModelName(null)
               }}
               model={selectedModel}
+              selectedGroup={groupFilter}
               groupRatio={groupRatio || {}}
               usableGroup={usableGroup || {}}
               endpointMap={

@@ -30,7 +30,10 @@ import {
 
 import { DynamicPricingBreakdown } from '../components/dynamic-pricing-breakdown'
 import { ModelCard } from '../components/model-card'
-import { ModelDetailsContent } from '../components/model-details'
+import {
+  ModelDetailsContent,
+  type ModelDetailsContentProps,
+} from '../components/model-details'
 import { ModelPriceCell } from '../components/model-price-cell'
 import { filterByGroup } from '../lib/filters'
 import { getTaskPricingDisplayTiers } from '../lib/task-matrix-display'
@@ -125,6 +128,7 @@ it('shows nested task conditions and prices in detail and group tables without a
   clients.push(client)
   const nestedModel: PricingModel = {
     ...model,
+    group_ratio: { default: 2 },
     billing_expr:
       'tier("standard", u("seconds") * (hour("Asia/Shanghai") >= 18 && hour("Asia/Shanghai") < 22 ? (u("resolution") == "4K" ? 0.12 : 0.072) : (u("resolution") == "4K" ? 0.15 : 0.09)))',
     billing_usage_schema: {
@@ -164,7 +168,16 @@ it('shows nested task conditions and prices in detail and group tables without a
   expect(
     screen.getAllByText(/resolution: 768P · Outside these times:/).length
   ).toBeGreaterThan(0)
-  expect(screen.getByText('$0.072 – $0.15')).toBeVisible()
+  expect(
+    within(screen.getByRole('tabpanel', { name: 'Overview' })).getByText(
+      '$0.072 – $0.15'
+    )
+  ).toBeVisible()
+  expect(
+    within(screen.getByRole('group', { name: 'Pricing' })).getByText(
+      '$0.144 – $0.3'
+    )
+  ).toBeVisible()
   expect(screen.getAllByText('$0.24').length).toBeGreaterThan(0)
   expect(screen.queryByText('Matched')).not.toBeInTheDocument()
 })
@@ -218,6 +231,7 @@ it.each([false, true])(
         <ModelDetailsContent
           model={{
             ...imageModel,
+            group_ratio: { default: 2 },
             billing_expr: configured ? imageModel.billing_expr : undefined,
           }}
           groupRatio={{ default: 2 }}
@@ -638,7 +652,10 @@ it('switches provider group prices, localized conditions and examples, and shows
   expect(within(panel).getByText('$0.5')).toBeVisible()
 })
 
-function renderModelDetails(target: PricingModel) {
+function renderModelDetails(
+  target: PricingModel,
+  options: Partial<Omit<ModelDetailsContentProps, 'model'>> = {}
+) {
   vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -655,6 +672,7 @@ function renderModelDetails(target: PricingModel) {
         priceRate={1}
         usdExchangeRate={1}
         tokenUnit='M'
+        {...options}
       />
     </QueryClientProvider>
   )
@@ -663,6 +681,7 @@ function renderModelDetails(target: PricingModel) {
 it('shows the chat token price beside a plugin that cannot use it when ordinary requests still pay it', async () => {
   renderModelDetails({
     ...model,
+    group_ratio: { default: 2 },
     model_ratio: 1.5,
     completion_ratio: 4,
     billing_mode: undefined,
@@ -821,7 +840,99 @@ it('summarises the model-level token price in list and card views when ordinary 
   expect(screen.queryByText(/price not configured/)).not.toBeInTheDocument()
 })
 
-it('shows a single mixed-price card and the effective fixed and tier prices by group', () => {
+const tieredModel: PricingModel = {
+  id: 1,
+  model_name: 'gpt-6.3-astra',
+  quota_type: 0,
+  model_ratio: 0,
+  completion_ratio: 0,
+  enable_groups: ['pro', 'team'],
+  group_ratio: { pro: 0.15, team: 0.1 },
+  billing_mode: 'tiered_expr',
+  billing_expr:
+    'len <= 272000 ? tier("standard", p * 8 + c * 40 + cr * 0.4 + cc * 10 + cc12h * 20) : tier("long", p * 16 + c * 60 + cr * 0.8 + cc * 20 + cc12h * 40)',
+}
+
+const tieredDetails = {
+  groupRatio: tieredModel.group_ratio ?? {},
+  usableGroup: {
+    pro: { desc: '', ratio: 0.15 },
+    team: { desc: '', ratio: 0.1 },
+  },
+  autoGroups: ['team'],
+}
+
+it.each(['all', 'pro'])(
+  'shows default token and cache prices above the effective tiers for %s',
+  (selectedGroup) => {
+    renderModelDetails(tieredModel, { ...tieredDetails, selectedGroup })
+    const base = screen.getByRole('heading', { name: 'Base Price' })
+    const tiers = screen.getByText('Tiered price table')
+    const groups = screen.getByRole('heading', { name: 'Pricing by Group' })
+    expect(base).toAppearBefore(tiers)
+    expect(tiers).toAppearBefore(groups)
+    for (const price of ['$8', '$40', '$0.4', '$10', '$20']) {
+      expect(screen.getByText(price)).toBeVisible()
+    }
+    expect(screen.getByRole('cell', { name: '$8.0000' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: '$60.0000' })).toBeVisible()
+    expect(
+      screen.getByRole('row', {
+        name: /standard.*\$1\.2 \$6 \$0\.06 \$1\.5 \$3/,
+      })
+    ).toBeVisible()
+    if (selectedGroup === 'all') {
+      expect(screen.getByText('Prices vary by group')).toBeVisible()
+      expect(screen.getByText('Auto Group Chain')).toBeVisible()
+      expect(
+        screen.getByRole('row', {
+          name: /standard.*\$0\.8 \$4 \$0\.04 \$1 \$2/,
+        })
+      ).toBeVisible()
+    } else {
+      expect(screen.queryByText('Prices vary by group')).not.toBeInTheDocument()
+      expect(screen.queryByText('0.1x')).not.toBeInTheDocument()
+    }
+  }
+)
+
+it('converts base and group prices independently for recharge, currency and token units', () => {
+  const previous = useSystemConfigStore.getState().config.currency
+  useSystemConfigStore
+    .getState()
+    .setConfig({ currency: DEFAULT_CURRENCY_CONFIG })
+  try {
+    renderModelDetails(tieredModel, {
+      ...tieredDetails,
+      selectedGroup: 'pro',
+      showRechargePrice: true,
+      priceRate: 2,
+      usdExchangeRate: 4,
+      tokenUnit: 'K',
+    })
+    expect(screen.getByText('$0.004')).toHaveTextContent(/\/ 1K/)
+    expect(
+      screen.getByRole('columnheader', { name: 'Input / 1M token' })
+    ).toBeVisible()
+    expect(screen.getByRole('cell', { name: '$0.0006' })).toBeVisible()
+    act(() =>
+      useSystemConfigStore.getState().setConfig({
+        currency: {
+          ...DEFAULT_CURRENCY_CONFIG,
+          quotaDisplayType: 'CNY',
+          usdExchangeRate: 4,
+        },
+      })
+    )
+    expect(screen.getByText('¥0.016')).toHaveTextContent(/\/ 1K/)
+    expect(screen.getByRole('cell', { name: '¥0.0024' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: '¥16.0000' })).toBeVisible()
+  } finally {
+    act(() => useSystemConfigStore.getState().setConfig({ currency: previous }))
+  }
+})
+
+it('keeps the default per-request price when a group overrides the billing mode', () => {
   vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -837,6 +948,12 @@ it('shows a single mixed-price card and the effective fixed and tier prices by g
     enable_groups: ['premium', 'default', 'free'],
     group_ratio: { premium: 2, default: 0.5, free: 0 },
     group_pricing: {
+      free: {
+        quota_type: 1,
+        model_price: 0.8,
+        model_ratio: 0,
+        completion_ratio: 0,
+      },
       premium: {
         quota_type: 0,
         model_ratio: 0,
@@ -863,7 +980,7 @@ it('shows a single mixed-price card and the effective fixed and tier prices by g
   const view = render(
     <QueryClientProvider client={client}>
       <ModelCard model={summary} onClick={vi.fn()} />
-      <ModelDetailsContent model={summary} {...details} />
+      <ModelDetailsContent model={row} {...details} />
     </QueryClientProvider>
   )
   expect(
@@ -871,6 +988,7 @@ it('shows a single mixed-price card and the effective fixed and tier prices by g
       'Prices vary by group'
     )
   ).toBeVisible()
+  expect(screen.getByText('$0.4')).toBeVisible()
   expect(screen.getByText('$0.2')).toBeVisible()
   expect(screen.getByText('$0')).toBeVisible()
   expect(screen.getByText('$6')).toBeVisible()
@@ -888,14 +1006,25 @@ it('shows a single mixed-price card and the effective fixed and tier prices by g
         selectedGroup='premium'
         tokenUnit='M'
       />
-      <ModelDetailsContent model={selected} {...details} />
+      <ModelDetailsContent model={row} selectedGroup='premium' {...details} />
     </QueryClientProvider>
   )
   expect(screen.queryByText('Prices vary by group')).not.toBeInTheDocument()
+  expect(screen.getByText('$0.4')).toBeVisible()
+  expect(screen.getByRole('cell', { name: '$6' })).toBeVisible()
   expect(screen.queryByText('$0.2')).not.toBeInTheDocument()
   expect(screen.queryByText('$3.0000')).not.toBeInTheDocument()
   expect(
     within(screen.getByRole('group', { name: 'Pricing' })).getByText('Input')
       .parentElement
   ).toHaveTextContent(/\$6/)
+
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <ModelDetailsContent model={row} selectedGroup='free' {...details} />
+    </QueryClientProvider>
+  )
+  expect(screen.getByText('$0.4')).toBeVisible()
+  expect(screen.getByRole('cell', { name: '$0' })).toBeVisible()
+  expect(screen.queryByText('$6')).not.toBeInTheDocument()
 })

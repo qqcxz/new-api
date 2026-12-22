@@ -92,6 +92,8 @@ type DynamicPricingBreakdownProps = {
    * icon header and uses the dialog's small text sizes. Defaults to false.
    */
   compact?: boolean
+  /** Label the table's per-million prices when nearby prices use a different unit. */
+  showTokenUnit?: boolean
   usageSchema?: BillingUsageSchema
   taskPriceOptions?: Pick<
     DynamicPriceOptions,
@@ -298,6 +300,7 @@ export function DynamicPricingBreakdown({
   requestRules,
   hideCacheColumns = false,
   compact = false,
+  showTokenUnit = false,
   usageSchema,
   taskPriceOptions,
   usageFacts,
@@ -435,6 +438,7 @@ export function DynamicPricingBreakdown({
       label: getCachePriceLabels(variable, cacheMode).shortLabel,
       labelKind: 'i18n' as const,
       unit: 'token',
+      showTokenUnit,
       showZero: true,
       value: (tier: BreakdownTier) =>
         isTaskBreakdownTier(tier)

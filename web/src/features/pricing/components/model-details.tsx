@@ -61,7 +61,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import { DEFAULT_TOKEN_UNIT } from '../constants'
+import { DEFAULT_TOKEN_UNIT, FILTER_ALL } from '../constants'
 import { useBillingTime } from '../hooks/use-billing-time'
 import { usePricingData } from '../hooks/use-pricing-data'
 import type { ParsedTaskTier, ParsedTier } from '../lib/billing-expr'
@@ -81,7 +81,6 @@ import {
 import { parseTags } from '../lib/filters'
 import {
   getAvailableGroups,
-  getDisplayGroupRatio,
   isTokenBasedModel,
   forBillingGroup,
   groupPriceSummary,
@@ -667,8 +666,7 @@ function PriceSection(props: {
   const isTokenBased = isTokenBasedModel(props.model)
   const tokenUnitLabel = props.tokenUnit === 'K' ? '1K' : '1M'
   const baseGroupKey = '_base'
-  const multiplier = getDisplayGroupRatio(props.model)
-  const baseGroupRatioMap = { [baseGroupKey]: multiplier }
+  const baseGroupRatioMap = { [baseGroupKey]: 1 }
   const currency = useSystemConfigStore((state) => state.config.currency)
   const billingTime = useBillingTime(props.model.billing_expr)
   const dynamicSummary = useMemo(
@@ -679,7 +677,7 @@ function PriceSection(props: {
         showRechargePrice: props.showRechargePrice,
         priceRate: props.priceRate,
         usdExchangeRate: props.usdExchangeRate,
-        groupRatioMultiplier: multiplier,
+        groupRatioMultiplier: 1,
       }),
     // Currency is read indirectly by the price formatter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -690,7 +688,6 @@ function PriceSection(props: {
       props.priceRate,
       props.usdExchangeRate,
       billingTime,
-      multiplier,
       currency,
     ]
   )
@@ -1032,6 +1029,8 @@ const ORDINARY_PRICING_TAB = '__model__'
 
 function GroupPricingSection(props: GroupPricingSectionProps) {
   const { t } = useTranslation()
+  // Group price formatters read the current currency from the store.
+  useSystemConfigStore((state) => state.config.currency)
   if (!props.model.group_pricing) return <GroupProviderPrices {...props} />
   const groups = getAvailableGroups(props.model, props.usableGroup)
   return (
@@ -1533,7 +1532,9 @@ const TAB_META: Record<
 }
 
 export interface ModelDetailsContentProps {
+  /** Original model with its default pricing, before applying the group filter. */
   model: PricingModel
+  selectedGroup?: string
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
   endpointMap: Record<string, { path?: string; method?: string }>
@@ -1547,23 +1548,23 @@ export interface ModelDetailsContentProps {
 export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const { t } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
-  // The group pricing tabs list a model-level base price beside the plugin
-  // prices.
-  const summary = useMemo(() => groupPriceSummary(props.model), [props.model])
-  const baseModel = useMemo(() => withBasePricing(summary), [summary])
+  const baseModel = useMemo(() => withBasePricing(props.model), [props.model])
+  const summary = useMemo(() => {
+    const group = props.selectedGroup
+    if (
+      group &&
+      group !== FILTER_ALL &&
+      props.model.enable_groups?.includes(group)
+    ) {
+      return forBillingGroup(props.model, group)
+    }
+    return groupPriceSummary(props.model)
+  }, [props.model, props.selectedGroup])
 
   const isDynamic =
     baseModel.billing_mode === 'tiered_expr' && Boolean(baseModel.billing_expr)
 
   const simpleTaskPricing = hasSimpleTaskPricing(baseModel)
-  const taskTiers = getTaskPricingDisplayTiers(
-    baseModel.billing_expr,
-    baseModel.billing_usage_schema
-  )
-  const showBasePrices =
-    !baseModel.billing_usage_schema ||
-    simpleTaskPricing ||
-    taskTiers.length === 0
 
   return (
     <div className='@container/details space-y-4'>
@@ -1591,35 +1592,34 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
 
           <section className='bg-card/60 space-y-5 rounded-xl border p-4 shadow-sm'>
             <SectionTitle>{t('Pricing')}</SectionTitle>
-            {summary.pricesVary && (
-              <p className='text-primary text-sm'>
-                {t('Prices vary by group')}
-              </p>
-            )}
-            {!summary.pricesVary && showBasePrices && (
-              <PriceSection
-                model={baseModel}
-                priceRate={props.priceRate}
-                usdExchangeRate={props.usdExchangeRate}
-                tokenUnit={props.tokenUnit}
-                showRechargePrice={showRechargePrice}
-              />
-            )}
-            {!summary.pricesVary && isDynamic && !simpleTaskPricing && (
+            <PriceSection
+              model={baseModel}
+              priceRate={props.priceRate}
+              usdExchangeRate={props.usdExchangeRate}
+              tokenUnit={props.tokenUnit}
+              showRechargePrice={showRechargePrice}
+            />
+            {isDynamic && !simpleTaskPricing && (
               <DynamicPricingBreakdown
                 modelName={baseModel.model_name}
                 billingExpr={baseModel.billing_expr}
+                showTokenUnit={props.tokenUnit === 'K'}
                 usageSchema={baseModel.billing_usage_schema}
                 taskPriceOptions={{
-                  groupRatioMultiplier: getDisplayGroupRatio(baseModel),
+                  groupRatioMultiplier: 1,
                   showRechargePrice,
                   priceRate: props.priceRate,
                   usdExchangeRate: props.usdExchangeRate,
                 }}
               />
             )}
+            {summary.pricesVary && (
+              <p className='text-primary text-sm'>
+                {t('Prices vary by group')}
+              </p>
+            )}
             <GroupPricingSection
-              model={props.model}
+              model={summary}
               groupRatio={props.groupRatio}
               usableGroup={props.usableGroup}
               autoGroups={props.autoGroups}
@@ -1701,15 +1701,10 @@ export function ModelDetails() {
   const tokenUnit: TokenUnit =
     search.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
 
-  const model = useMemo(() => {
-    if (!models || !modelId) return null
-    const match = models.find((m) => m.model_name === modelId)
-    if (!match) return null
-    if (search.group && match.enable_groups.includes(search.group)) {
-      return forBillingGroup(match, search.group)
-    }
-    return groupPriceSummary(match)
-  }, [models, modelId, search.group])
+  const model = useMemo(
+    () => models.find((m) => m.model_name === modelId),
+    [models, modelId]
+  )
 
   const handleBack = () => {
     navigate({ to: '/pricing', search })
@@ -1773,6 +1768,7 @@ export function ModelDetails() {
 
         <ModelDetailsContent
           model={model}
+          selectedGroup={search.group}
           groupRatio={groupRatio || {}}
           usableGroup={usableGroup || {}}
           autoGroups={autoGroups || []}
