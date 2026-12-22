@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Crown, CalendarClock, Package } from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -66,17 +66,20 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const { t } = useTranslation()
   const { currency } = useSystemConfig()
   const [paying, setPaying] = useState(false)
-  const [selectedEpayMethod, setSelectedEpayMethod] = useState('')
-
-  useEffect(() => {
-    if (props.open && props.epayMethods && props.epayMethods.length > 0) {
-      setSelectedEpayMethod(props.epayMethods[0].type)
-    } else if (!props.open) {
-      setSelectedEpayMethod('')
-    }
-  }, [props.open, props.epayMethods])
-
   const plan = props.plan?.plan
+  const [selection, setSelection] = useState<string | null>(null)
+  const [planId, setPlanId] = useState(plan?.id)
+  if (planId !== plan?.id || (!props.open && selection !== null)) {
+    setPlanId(plan?.id)
+    setSelection(null)
+  } else if (
+    selection &&
+    !props.epayMethods?.some((method) => method.type === selection)
+  ) {
+    // A removed payment method needs an explicit replacement.
+    setSelection('')
+  }
+  const selectedEpayMethod = selection ?? props.epayMethods?.[0]?.type ?? ''
   if (!plan) return null
 
   const hasStripe = props.enableStripe && !!plan.stripe_price_id
@@ -379,7 +382,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
                     label: m.name || m.type,
                   }))}
                   value={selectedEpayMethod}
-                  onValueChange={(v) => v !== null && setSelectedEpayMethod(v)}
+                  onValueChange={(v) => v !== null && setSelection(v)}
                   disabled={limitReached}
                   className='flex-1'
                 />
