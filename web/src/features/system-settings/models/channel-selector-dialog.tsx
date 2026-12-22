@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnDef, RowSelectionState } from '@tanstack/react-table'
 import { Search } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -83,25 +83,18 @@ export function ChannelSelectorDialog({
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebounce(search, 200)
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
-
-  useEffect(() => {
-    if (!selectedChannelIds.length) {
-      setRowSelection({})
-      return
+  // The confirmed selection seeds a new edit. A background refresh may
+  // remove channels, but it must never replace the user's draft.
+  const [draft, setDraft] = useState<RowSelectionState | null>(null)
+  if (!open && draft !== null) setDraft(null)
+  const rowSelection = useMemo(() => {
+    const selected = new Set(selectedChannelIds)
+    const rows: RowSelectionState = {}
+    for (const { id } of channels) {
+      if (draft ? draft[id] : selected.has(id)) rows[id] = true
     }
-
-    const availableChannelIds = new Set(channels.map((channel) => channel.id))
-    const newSelection: RowSelectionState = {}
-
-    selectedChannelIds.forEach((id) => {
-      if (availableChannelIds.has(id)) {
-        newSelection[id.toString()] = true
-      }
-    })
-
-    setRowSelection(newSelection)
-  }, [selectedChannelIds, channels])
+    return rows
+  }, [channels, draft, selectedChannelIds])
 
   const updateEndpoint = useCallback(
     (channelId: number, endpoint: string) => {
@@ -306,15 +299,18 @@ export function ChannelSelectorDialog({
     rowSelection,
     getRowId: (row) => row.id.toString(),
     enableRowSelection: true,
-    onRowSelectionChange: setRowSelection,
+    onRowSelectionChange: (next) => {
+      setDraft(typeof next === 'function' ? next(rowSelection) : next)
+    },
     initialPagination: { pageIndex: 0, pageSize: 10 },
     withSortedRowModel: false,
     withFacetedRowModel: false,
   })
 
   const handleConfirm = () => {
-    const selectedRows = table.getSelectedRowModel().rows
-    const selectedIds = selectedRows.map((row) => row.original.id)
+    const selectedIds = channels
+      .filter(({ id }) => rowSelection[id])
+      .map(({ id }) => id)
     onSelectedChannelIdsChange(selectedIds)
     onOpenChange(false)
     onConfirm(selectedIds)
