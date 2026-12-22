@@ -89,6 +89,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { handleServerError } from '@/lib/handle-server-error'
 import { cn } from '@/lib/utils'
 
 // ============================================================================
@@ -102,6 +103,54 @@ export type AttachmentsContext = {
   clear: () => void
   openFileDialog: () => void
   fileInputRef: RefObject<HTMLInputElement | null>
+}
+
+// Each owner holds its object URLs until removal, successful submission or
+// unmount. Keep creation and revocation outside replayable state updaters.
+function useAttachmentFiles() {
+  const [files, setFiles] = useState<AttachmentsContext['files']>([])
+  const owned = useRef(new Map<string, string>())
+  const addFiles = useCallback(
+    (incoming: File[] | FileList, limit?: number) => {
+      const next: AttachmentsContext['files'] = []
+      for (const file of incoming) {
+        if (limit !== undefined && owned.current.size >= limit) break
+        const id = nanoid()
+        const url = URL.createObjectURL(file)
+        owned.current.set(id, url)
+        next.push({
+          id,
+          type: 'file',
+          url,
+          mediaType: file.type,
+          filename: file.name,
+        })
+      }
+      if (next.length) setFiles((previous) => [...previous, ...next])
+      return next.length
+    },
+    []
+  )
+  const remove = useCallback((id: string) => {
+    const url = owned.current.get(id)
+    if (!url) return
+    URL.revokeObjectURL(url)
+    owned.current.delete(id)
+    setFiles((previous) => previous.filter((file) => file.id !== id))
+  }, [])
+  const clear = useCallback(() => {
+    for (const url of owned.current.values()) URL.revokeObjectURL(url)
+    owned.current.clear()
+    setFiles([])
+  }, [])
+  useEffect(() => {
+    const urls = owned.current
+    return () => {
+      for (const url of urls.values()) URL.revokeObjectURL(url)
+      urls.clear()
+    }
+  }, [])
+  return { files, addFiles, remove, clear }
 }
 
 export type TextInputContext = {
@@ -120,9 +169,10 @@ export type PromptInputControllerProps = {
   ) => void
 }
 
-const PromptInputController = createContext<PromptInputControllerProps | null>(
-  null
-)
+type InternalController = PromptInputControllerProps & {
+  __clearSubmittedText: () => void
+}
+const PromptInputController = createContext<InternalController | null>(null)
 const ProviderAttachmentsContext = createContext<AttachmentsContext | null>(
   null
 )
@@ -166,47 +216,14 @@ export function PromptInputProvider({
   children,
 }: PromptInputProviderProps) {
   // ----- textInput state
-  const [textInput, setTextInput] = useState(initialTextInput)
-  const clearInput = useCallback(() => setTextInput(''), [])
+  const [draft, setDraft] = useState({ value: initialTextInput })
+  const setTextInput = useCallback((value: string) => setDraft({ value }), [])
+  const clearInput = useCallback(() => setTextInput(''), [setTextInput])
 
   // ----- attachments state (global when wrapped)
-  const [attachements, setAttachements] = useState<
-    (FileUIPart & { id: string })[]
-  >([])
+  const { files, addFiles: add, remove, clear } = useAttachmentFiles()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const openRef = useRef<() => void>(() => {})
-
-  const add = useCallback((files: File[] | FileList) => {
-    const incoming = Array.from(files)
-    if (incoming.length === 0) return
-
-    setAttachements((prev) =>
-      prev.concat(
-        incoming.map((file) => ({
-          id: nanoid(),
-          type: 'file' as const,
-          url: URL.createObjectURL(file),
-          mediaType: file.type,
-          filename: file.name,
-        }))
-      )
-    )
-  }, [])
-
-  const remove = useCallback((id: string) => {
-    setAttachements((prev) => {
-      const found = prev.find((f) => f.id === id)
-      if (found?.url) URL.revokeObjectURL(found.url)
-      return prev.filter((f) => f.id !== id)
-    })
-  }, [])
-
-  const clear = useCallback(() => {
-    setAttachements((prev) => {
-      for (const f of prev) if (f.url) URL.revokeObjectURL(f.url)
-      return []
-    })
-  }, [])
 
   const openFileDialog = useCallback(() => {
     openRef.current?.()
@@ -214,14 +231,14 @@ export function PromptInputProvider({
 
   const attachments = useMemo<AttachmentsContext>(
     () => ({
-      files: attachements,
+      files,
       add,
       remove,
       clear,
       openFileDialog,
       fileInputRef,
     }),
-    [attachements, add, remove, clear, openFileDialog]
+    [files, add, remove, clear, openFileDialog]
   )
 
   const __registerFileInput = useCallback(
@@ -232,17 +249,19 @@ export function PromptInputProvider({
     []
   )
 
-  const controller = useMemo<PromptInputControllerProps>(
+  const controller = useMemo<InternalController>(
     () => ({
       textInput: {
-        value: textInput,
+        value: draft.value,
         setInput: setTextInput,
         clear: clearInput,
       },
       attachments,
+      __clearSubmittedText: () =>
+        setDraft((current) => (current === draft ? { value: '' } : current)),
       __registerFileInput,
     }),
-    [textInput, clearInput, attachments, __registerFileInput]
+    [draft, setTextInput, clearInput, attachments, __registerFileInput]
   )
 
   return (
@@ -474,19 +493,15 @@ export const PromptInput = ({
 
   // Refs
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const anchorRef = useRef<HTMLSpanElement>(null)
   const formRef = useRef<HTMLFormElement | null>(null)
-
-  // Find nearest form to scope drag & drop
-  useEffect(() => {
-    const root = anchorRef.current?.closest('form')
-    if (root instanceof HTMLFormElement) {
-      formRef.current = root
-    }
-  }, [])
-
-  // ----- Local attachments (only used when no provider)
-  const [items, setItems] = useState<(FileUIPart & { id: string })[]>([])
+  const submitting = useRef(false)
+  const revision = useRef(0)
+  const {
+    files: items,
+    addFiles,
+    remove: removeLocal,
+    clear: clearLocal,
+  } = useAttachmentFiles()
   const files = usingProvider ? controller.attachments.files : items
 
   const openFileDialogLocal = useCallback(() => {
@@ -509,7 +524,7 @@ export const PromptInput = ({
 
   const addLocal = useCallback(
     (fileList: File[] | FileList) => {
-      const incoming = Array.from(fileList)
+      const incoming = [...fileList]
       const accepted = incoming.filter((f) => matchesAccept(f))
       if (incoming.length && accepted.length === 0) {
         onError?.({
@@ -529,33 +544,14 @@ export const PromptInput = ({
         return
       }
 
-      setItems((prev) => {
-        const capacity =
-          typeof maxFiles === 'number'
-            ? Math.max(0, maxFiles - prev.length)
-            : undefined
-        const capped =
-          typeof capacity === 'number' ? sized.slice(0, capacity) : sized
-        if (typeof capacity === 'number' && sized.length > capacity) {
-          onError?.({
-            code: 'max_files',
-            message: t('Too many files. Some were not added.'),
-          })
-        }
-        const next: (FileUIPart & { id: string })[] = []
-        for (const file of capped) {
-          next.push({
-            id: nanoid(),
-            type: 'file',
-            url: URL.createObjectURL(file),
-            mediaType: file.type,
-            filename: file.name,
-          })
-        }
-        return prev.concat(next)
-      })
+      if (addFiles(sized, maxFiles) < sized.length) {
+        onError?.({
+          code: 'max_files',
+          message: t('Too many files. Some were not added.'),
+        })
+      }
     },
-    [matchesAccept, maxFiles, maxFileSize, onError, t]
+    [addFiles, matchesAccept, maxFiles, maxFileSize, onError, t]
   )
 
   const add = useMemo(
@@ -566,36 +562,8 @@ export const PromptInput = ({
     [controller, addLocal]
   )
 
-  const remove = useMemo(
-    () =>
-      controller
-        ? (id: string) => controller.attachments.remove(id)
-        : (id: string) =>
-            setItems((prev) => {
-              const found = prev.find((file) => file.id === id)
-              if (found?.url) {
-                URL.revokeObjectURL(found.url)
-              }
-              return prev.filter((file) => file.id !== id)
-            }),
-    [controller]
-  )
-
-  const clear = useMemo(
-    () =>
-      controller
-        ? () => controller.attachments.clear()
-        : () =>
-            setItems((prev) => {
-              for (const file of prev) {
-                if (file.url) {
-                  URL.revokeObjectURL(file.url)
-                }
-              }
-              return []
-            }),
-    [controller]
-  )
+  const remove = controller?.attachments.remove ?? removeLocal
+  const clear = controller?.attachments.clear ?? clearLocal
 
   const openFileDialog = useMemo(
     () =>
@@ -622,7 +590,7 @@ export const PromptInput = ({
   // Attach drop handlers on nearest form and document (opt-in)
   useEffect(() => {
     const form = formRef.current
-    if (!form) return
+    if (!form || globalDrop) return
 
     const onDragOver = (e: DragEvent) => {
       if (e.dataTransfer?.types?.includes('Files')) {
@@ -643,7 +611,7 @@ export const PromptInput = ({
       form.removeEventListener('dragover', onDragOver)
       form.removeEventListener('drop', onDrop)
     }
-  }, [add])
+  }, [add, globalDrop])
 
   useEffect(() => {
     if (!globalDrop) return
@@ -669,30 +637,32 @@ export const PromptInput = ({
     }
   }, [add, globalDrop])
 
-  useEffect(
-    () => () => {
-      if (!usingProvider) {
-        for (const f of files) {
-          if (f.url) URL.revokeObjectURL(f.url)
-        }
-      }
-    },
-    [usingProvider, files]
-  )
-
   const handleChange: ChangeEventHandler<HTMLInputElement> = (event) => {
     if (event.currentTarget.files) {
       add(event.currentTarget.files)
+      event.currentTarget.value = ''
     }
   }
 
   const convertBlobUrlToDataUrl = async (url: string): Promise<string> => {
     const response = await fetch(url)
+    if (!response.ok) throw new Error('Attachment unavailable')
     const blob = await response.blob()
     return new Promise((resolve, reject) => {
       const reader = new FileReader()
-      reader.onloadend = () => resolve(reader.result as string)
-      reader.onerror = reject
+      const fail = () => reject(new Error('Attachment read failed'))
+      reader.addEventListener('load', () => {
+        if (
+          typeof reader.result === 'string' &&
+          reader.result.startsWith('data:')
+        ) {
+          resolve(reader.result)
+        } else {
+          fail()
+        }
+      })
+      reader.addEventListener('error', fail)
+      reader.addEventListener('abort', fail)
       reader.readAsDataURL(blob)
     })
   }
@@ -709,67 +679,59 @@ export const PromptInput = ({
     [files, add, remove, clear, openFileDialog]
   )
 
-  const handleSubmit: FormEventHandler<HTMLFormElement> = (event) => {
+  const handleSubmit: FormEventHandler<HTMLFormElement> = async (event) => {
+    if (event.defaultPrevented) return
     event.preventDefault()
-
+    if (submitting.current) return
+    submitting.current = true
     const form = event.currentTarget
-    const text = usingProvider
-      ? controller.textInput.value
-      : (() => {
-          const formData = new FormData(form)
-          return (formData.get('message') as string) || ''
-        })()
-
-    // Reset form immediately after capturing text to avoid race condition
-    // where user input during async blob conversion would be lost
-    if (!usingProvider) {
-      form.reset()
-    }
-
-    // Convert blob URLs to data URLs asynchronously
-    Promise.all(
-      files.map(async ({ id, ...item }) => {
-        if (item.url && item.url.startsWith('blob:')) {
-          return {
-            ...item,
-            url: await convertBlobUrlToDataUrl(item.url),
+    const version = revision.current
+    let converting = true
+    try {
+      const field = form.elements.namedItem('message')
+      const text =
+        controller?.textInput.value ??
+        String(new FormData(form).get('message') ?? '')
+      const convertedFiles = await Promise.all(
+        files.map(async ({ id: _id, ...item }) => {
+          if (item.url?.startsWith('blob:')) {
+            return { ...item, url: await convertBlobUrlToDataUrl(item.url) }
           }
-        }
-        return item
-      })
-    ).then((convertedFiles: FileUIPart[]) => {
-      try {
-        const result = onSubmit({ text, files: convertedFiles }, event)
-
-        // Handle both sync and async onSubmit
-        if (result instanceof Promise) {
-          result
-            .then(() => {
-              clear()
-              if (usingProvider) {
-                controller.textInput.clear()
-              }
-            })
-            .catch(() => {
-              // Don't clear on error - user may want to retry
-            })
-        } else {
-          // Sync function completed without throwing, clear attachments
-          clear()
-          if (usingProvider) {
-            controller.textInput.clear()
-          }
-        }
-      } catch (_error) {
-        // Don't clear on error - user may want to retry
+          return item
+        })
+      )
+      if (formRef.current !== form) return
+      converting = false
+      await onSubmit({ text, files: convertedFiles }, event)
+      // A provider can still own the submitted draft after its form closes.
+      if (!controller && formRef.current !== form) return
+      for (const file of files) remove(file.id)
+      if (revision.current !== version) return
+      if (controller) {
+        controller.__clearSubmittedText()
+      } else if (
+        (field instanceof HTMLTextAreaElement ||
+          field instanceof HTMLInputElement) &&
+        field.value === text
+      ) {
+        field.value = ''
       }
-    })
+    } catch (error) {
+      if (formRef.current === form) {
+        handleServerError(error, undefined, {
+          title: converting
+            ? t('Failed to read attachments. Please try again.')
+            : t('Failed to send message. Please try again.'),
+        })
+      }
+    } finally {
+      submitting.current = false
+    }
   }
 
   // Render with or without local provider
   const inner = (
     <>
-      <span aria-hidden='true' className='hidden' ref={anchorRef} />
       <input
         accept={accept}
         aria-label={t('Upload files')}
@@ -782,8 +744,18 @@ export const PromptInput = ({
       />
       <form
         className={cn('w-full', className)}
-        onSubmit={handleSubmit}
         {...props}
+        ref={formRef}
+        onChangeCapture={(event) => {
+          if (
+            event.target instanceof HTMLTextAreaElement ||
+            event.target instanceof HTMLInputElement
+          ) {
+            if (event.target.name === 'message') revision.current++
+          }
+          props.onChangeCapture?.(event)
+        }}
+        onSubmit={handleSubmit}
       >
         <InputGroup className={groupClassName}>{children}</InputGroup>
       </form>
@@ -841,10 +813,7 @@ export const PromptInputTextarea = ({
       attachments.files.length > 0
     ) {
       e.preventDefault()
-      const lastAttachment =
-        attachments.files.length > 0
-          ? attachments.files[attachments.files.length - 1]
-          : undefined
+      const lastAttachment = attachments.files.at(-1)
       if (lastAttachment) {
         attachments.remove(lastAttachment.id)
       }
@@ -889,7 +858,10 @@ export const PromptInputTextarea = ({
 
   return (
     <InputGroupTextarea
-      className={cn('field-sizing-content max-h-48 min-h-16 break-all', className)}
+      className={cn(
+        'field-sizing-content max-h-48 min-h-16 break-all',
+        className
+      )}
       name='message'
       onCompositionEnd={() => setIsComposing(false)}
       onCompositionStart={() => setIsComposing(true)}
@@ -1138,9 +1110,8 @@ export const PromptInputSpeechButton = ({
       speechRecognition.onresult = (event) => {
         let finalTranscript = ''
 
-        const results = Array.from(event.results)
-
-        for (const result of results) {
+        for (let index = 0; index < event.results.length; index++) {
+          const result = event.results[index]
           if (result.isFinal) {
             finalTranscript += result[0]?.transcript ?? ''
           }

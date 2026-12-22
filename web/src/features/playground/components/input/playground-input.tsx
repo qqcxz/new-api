@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import {
   PromptInput,
@@ -38,7 +39,7 @@ import { PlaygroundInputTools } from './playground-input-tools'
 
 interface PlaygroundInputProps {
   config: PlaygroundConfig
-  onSubmit: (text: string) => void
+  onSubmit: (text: string) => void | Promise<void>
   onStop?: () => void
   disabled?: boolean
   isGenerating?: boolean
@@ -82,21 +83,38 @@ export function PlaygroundInput({
   parameterEnabled,
 }: PlaygroundInputProps) {
   const { t } = useTranslation()
-  const [text, setText] = useState('')
+  const [draft, setDraft] = useState({ text: '' })
+  const text = draft.text
 
-  const handleSubmit = (message: PromptInputMessage) => {
-    const submittableText = getSubmittableInputText(message, disabled)
+  const handleSubmit = async (message: PromptInputMessage) => {
+    const submittableText = getSubmittableInputText(
+      message,
+      disabled || models.length === 0
+    )
 
     if (!submittableText) return
-    onSubmit(submittableText)
-    setText('')
+    await onSubmit(submittableText)
+    setDraft((current) => (current === draft ? { text: '' } : current))
   }
 
   return (
     <div className='grid shrink-0 gap-4 px-1 md:pb-4'>
       <PromptInput
         className='relative'
+        maxFiles={0}
+        onError={() =>
+          toast.info(
+            t('{{modality}} not supported', { modality: t('Attachments') })
+          )
+        }
         groupClassName='bg-background/95 dark:bg-background/80 border-border/70 shadow-[0_18px_60px_-32px_rgba(0,0,0,0.65)] ring-1 ring-foreground/5 rounded-xl overflow-hidden transition-all duration-200 focus-within:border-primary/45 focus-within:ring-primary/15 focus-within:shadow-[0_22px_70px_-34px_rgba(0,0,0,0.75)]'
+        onSubmitCapture={(event) => {
+          if (
+            !getSubmittableInputText({ text }, disabled || models.length === 0)
+          ) {
+            event.preventDefault()
+          }
+        }}
         onSubmit={handleSubmit}
       >
         <PromptInputTextarea
@@ -106,7 +124,7 @@ export function PlaygroundInput({
           spellCheck={false}
           className='min-h-20 px-5 pt-4 pb-3 leading-7 md:min-h-24 md:text-base'
           disabled={disabled}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => setDraft({ text: event.target.value })}
           placeholder={t('Ask anything')}
           value={text}
         />
