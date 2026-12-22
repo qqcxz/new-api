@@ -213,17 +213,14 @@ export function useTableUrlState(
     const patch: Record<string, unknown> = {}
 
     for (const cfg of columnFiltersCfg) {
-      const found = next.find((f) => f.id === cfg.columnId)
+      const found = next.find((f) => f.id === cfg.columnId)?.value
       const serialize = cfg.serialize ?? ((v: unknown) => v)
       if (cfg.type === 'string') {
-        const value =
-          typeof found?.value === 'string' ? (found.value as string) : ''
+        const value = typeof found === 'string' ? found : ''
         patch[cfg.searchKey] =
           value.trim() !== '' ? serialize(value) : undefined
       } else {
-        const value = Array.isArray(found?.value)
-          ? (found!.value as unknown[])
-          : []
+        const value = Array.isArray(found) ? found : []
         patch[cfg.searchKey] = value.length > 0 ? serialize(value) : undefined
       }
     }

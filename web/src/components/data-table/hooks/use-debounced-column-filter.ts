@@ -19,8 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import type { ColumnFiltersState, OnChangeFn } from '@tanstack/react-table'
 import * as React from 'react'
 
-import { useDebounce } from '@/hooks/use-debounce'
-
 type UseDebouncedColumnFilterOptions = {
   columnFilters: ColumnFiltersState
   columnId: string
@@ -40,39 +38,36 @@ export function useDebouncedColumnFilter({
       | undefined) ?? ''
   const [inputValue, setInputValue] = React.useState(value)
   const [pendingValue, setPendingValue] = React.useState(value)
-  const isComposingRef = React.useRef(false)
-  const debouncedValue = useDebounce(pendingValue, delay)
-  const onColumnFiltersChangeRef = React.useRef(onColumnFiltersChange)
-  onColumnFiltersChangeRef.current = onColumnFiltersChange
-
-  React.useEffect(() => {
-    // Keep the input aligned when URL state changes outside the local field.
-    if (!isComposingRef.current) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setInputValue(value)
-    }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+  const [externalValue, setExternalValue] = React.useState(value)
+  const [composing, setComposing] = React.useState(false)
+  if (externalValue !== value) {
+    setExternalValue(value)
+    if (!composing) setInputValue(value)
     setPendingValue(value)
-  }, [value])
+  }
 
-  React.useEffect(() => {
-    if (debouncedValue === value) return
-
-    onColumnFiltersChangeRef.current((previous) => {
+  const applyFilter = React.useEffectEvent((next: string) => {
+    onColumnFiltersChange((previous) => {
       const filters = previous.filter((filter) => filter.id !== columnId)
-      return debouncedValue
-        ? [...filters, { id: columnId, value: debouncedValue }]
-        : filters
+      return next ? [...filters, { id: columnId, value: next }] : filters
     })
-  }, [columnId, debouncedValue, value])
+  })
+  React.useEffect(() => {
+    if (composing || pendingValue === value) return
+    const timer = window.setTimeout(() => applyFilter(pendingValue), delay)
+    return () => window.clearTimeout(timer)
+  }, [columnId, composing, delay, pendingValue, value])
 
-  const updateInputValue = React.useCallback((nextValue: string) => {
-    setInputValue(nextValue)
+  const updateInputValue = React.useCallback(
+    (nextValue: string) => {
+      setInputValue(nextValue)
 
-    if (!isComposingRef.current) {
-      setPendingValue(nextValue)
-    }
-  }, [])
+      if (!composing) {
+        setPendingValue(nextValue)
+      }
+    },
+    [composing]
+  )
 
   const handleChange = React.useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -82,12 +77,12 @@ export function useDebouncedColumnFilter({
   )
 
   const handleCompositionStart = React.useCallback(() => {
-    isComposingRef.current = true
+    setComposing(true)
   }, [])
 
   const handleCompositionEnd = React.useCallback(
     (event: React.CompositionEvent<HTMLInputElement>) => {
-      isComposingRef.current = false
+      setComposing(false)
       const nextValue = event.currentTarget.value
       setInputValue(nextValue)
       setPendingValue(nextValue)
@@ -96,7 +91,7 @@ export function useDebouncedColumnFilter({
   )
 
   const resetInput = React.useCallback(() => {
-    isComposingRef.current = false
+    setComposing(false)
     setInputValue('')
     setPendingValue('')
   }, [])
