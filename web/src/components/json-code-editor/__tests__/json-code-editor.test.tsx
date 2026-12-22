@@ -16,8 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { startTransition, Suspense } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 
 import { JsonCodeEditor } from '../../json-code-editor'
@@ -110,4 +111,30 @@ describe('JsonCodeEditor component', () => {
       '{\n  "model": {\n    "ratio": 2\n  }\n}'
     )
   })
+})
+
+function PendingSettings(): never {
+  throw new Promise(() => {})
+}
+test('keeps the committed blur handler when a transition suspends', async () => {
+  const current = vi.fn()
+  const next = vi.fn()
+  const view = render(
+    <Suspense fallback='loading'>
+      <JsonCodeEditor value='{}' onChange={vi.fn()} onBlur={current} />
+    </Suspense>
+  )
+  await act(async () => {
+    startTransition(() =>
+      view.rerender(
+        <Suspense fallback='loading'>
+          <JsonCodeEditor value='{}' onChange={vi.fn()} onBlur={next} />
+          <PendingSettings />
+        </Suspense>
+      )
+    )
+  })
+  fireEvent.blur(screen.getByRole('textbox'))
+  expect(current).toHaveBeenCalledOnce()
+  expect(next).not.toHaveBeenCalled()
 })
