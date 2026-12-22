@@ -72,3 +72,12 @@ test('keeps the current time when the time field is emptied', () => {
   expect(onChange).not.toHaveBeenCalled()
   expect(field).toHaveValue('20:30:45')
 })
+
+test('clears the old time on external reset and restores a new value with seconds', () => {
+  const view = render(<DateTimePicker value={new Date(2026, 2, 4, 12, 3, 4)} />)
+  view.rerender(<DateTimePicker value={undefined} />)
+  expect(screen.getByLabelText('Time')).toBeDisabled()
+  expect(screen.getByLabelText('Time')).toHaveValue('00:00:00')
+  view.rerender(<DateTimePicker value={new Date(2026, 4, 1, 7, 6, 5)} />)
+  expect(screen.getByLabelText('Time')).toHaveValue('07:06:05')
+})
