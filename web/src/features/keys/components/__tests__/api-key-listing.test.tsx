@@ -45,6 +45,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
+import { createAppQueryClient } from '@/lib/query-client'
 import {
   DEFAULT_CURRENCY_CONFIG,
   useSystemConfigStore,
@@ -307,10 +308,15 @@ function KeysPage() {
 async function renderKeysPage(
   status = 1,
   overrides: Partial<ApiKey> = {},
-  systemStatus: Record<string, unknown> = {}
+  systemStatus:
+    | Record<string, unknown>
+    | (() => Promise<Record<string, unknown>>) = {}
 ) {
   let currentKey = { ...key, status, ...overrides }
   vi.mocked(api.get).mockImplementation(async (url) => {
+    if (url === '/api/status' && typeof systemStatus === 'function') {
+      return { data: await systemStatus() }
+    }
     if (url.startsWith('/api/token/')) {
       return {
         data: { success: true, data: { items: [currentKey], total: 1 } },
@@ -326,10 +332,11 @@ async function renderKeysPage(
     currentKey = { ...currentKey, status: update.status }
     return { data: { success: true, data: currentKey } }
   })
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  client.setQueryData(['status'], systemStatus)
+  const client = createAppQueryClient()
+  client.setDefaultOptions({ queries: { retry: false } })
+  if (typeof systemStatus !== 'function') {
+    client.setQueryData(['status'], systemStatus)
+  }
   clients.push(client)
   const root = createRootRoute()
   const auth = createRoute({ getParentRoute: () => root, id: '_authenticated' })
@@ -448,6 +455,54 @@ it.each([true, false])(
       await screen.findByText('Verification required')
       expect(copy).not.toHaveBeenCalled()
     }
+  }
+)
+
+it.each([true, false])(
+  'requires server status before importing into AstrLink (success=%s)',
+  async (success) => {
+    const user = userEvent.setup()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    localStorage.setItem(
+      'status',
+      JSON.stringify({ server_address: 'https://old.example' })
+    )
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const { post } = await renderKeysPage(1, {}, async () => {
+      await pending
+      if (!success) return { success, message: 'Status unavailable' }
+      return { success, data: { server_address: 'https://relay.example/api' } }
+    })
+    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    const item = screen.getByRole('menuitem', { name: 'AstrLink' })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    act(() => item.focus())
+    await user.keyboard('{Enter}')
+    expect(post).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    await act(async () => {
+      finish()
+      await pending
+    })
+    if (!success) {
+      await screen.findByText('Status unavailable')
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+      act(() => item.focus())
+      await user.keyboard('{Enter}')
+      expect(post).not.toHaveBeenCalled()
+      expect(open).not.toHaveBeenCalled()
+      return
+    }
+    await waitFor(() =>
+      expect(item).not.toHaveAttribute('aria-disabled', 'true')
+    )
+    await user.click(item)
+    await waitFor(() => expect(open).toHaveBeenCalledOnce())
+    const url = new URL(String(open.mock.calls[0][0]))
+    expect(url.searchParams.get('base_url')).toBe('https://relay.example/api')
   }
 )
 
@@ -618,6 +673,53 @@ it('merges models across custom auto_groups and still opens AstrLink if model lo
     openSpy.mockRestore()
   }
 })
+
+it.each(['public', 'insecure', 'rejected'] as const)(
+  'keeps chat preset %s key handling scoped to the intended recipient',
+  async (mode) => {
+    const user = userEvent.setup()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      const urls = {
+        public: 'https://chat.example/',
+        insecure: 'http://chat.example/?key={key}',
+        rejected: 'https://chat.example/?key={key}',
+      }
+      const { post } = await renderKeysPage(
+        1,
+        {},
+        { chats: [{ Client: urls[mode] }] }
+      )
+      post.mockResolvedValue({
+        data: { success: false, message: 'private error detail' },
+      })
+      await user.click(screen.getByRole('button', { name: 'Open menu' }))
+      const chat = screen.getByRole('menuitem', { name: 'Chat' })
+      act(() => chat.focus())
+      await user.keyboard('{ArrowRight}')
+      await user.click(await screen.findByRole('menuitem', { name: 'Client' }))
+      if (mode === 'public') {
+        expect(open).toHaveBeenCalledWith(
+          urls.public,
+          '_blank',
+          'noopener,noreferrer'
+        )
+        expect(post).not.toHaveBeenCalled()
+      } else {
+        const message =
+          mode === 'insecure'
+            ? 'Invalid chat link. Please contact your administrator.'
+            : 'Failed to load API keys'
+        await screen.findByText(message)
+        expect(post).toHaveBeenCalledTimes(mode === 'insecure' ? 0 : 1)
+        expect(open).not.toHaveBeenCalled()
+        expect(screen.queryByText('private error detail')).toBeNull()
+      }
+    } finally {
+      open.mockRestore()
+    }
+  }
+)
 
 it('does not open AstrLink when resolving the API key fails', async () => {
   const user = userEvent.setup()

@@ -18,7 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, createFileRoute, redirect } from '@tanstack/react-router'
 import { Loader2, MessageCircleWarning } from 'lucide-react'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -26,6 +25,8 @@ import { Button } from '@/components/ui/button'
 import { useActiveChatKey } from '@/features/chat/hooks/use-active-chat-key'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import {
+  chatFramePolicy,
+  chatWebTarget,
   chatLinkRequiresApiKey,
   resolveChatUrl,
 } from '@/features/chat/lib/chat-links'
@@ -42,37 +43,20 @@ export const Route = createFileRoute('/_authenticated/chat/$chatId')({
 function ChatRouteComponent() {
   const { t } = useTranslation()
   const { chatId } = Route.useParams()
-  const { chatPresets, serverAddress } = useChatPresets()
-  const preset = useMemo(() => {
-    const index = Number(chatId)
-    if (!Number.isInteger(index)) return undefined
-    return chatPresets[index]
-  }, [chatId, chatPresets])
-
+  const { chatPresets, serverAddress, pending } = useChatPresets()
+  const preset = chatPresets.find((item) => item.id === chatId)
   const isWebLink = preset?.type === 'web'
-
-  const requiresActiveKey = useMemo(() => {
-    if (!preset || !isWebLink) return false
-    return chatLinkRequiresApiKey(preset.url ?? '')
-  }, [isWebLink, preset])
-
+  const target = isWebLink ? chatWebTarget(preset.url) : null
+  const requiresActiveKey = Boolean(
+    target && preset && chatLinkRequiresApiKey(preset.url)
+  )
   const {
     data: activeKey,
     isPending,
     isError,
-    error,
-  } = useActiveChatKey(Boolean(preset && requiresActiveKey))
+  } = useActiveChatKey(requiresActiveKey)
 
-  const iframeSrc = useMemo(() => {
-    if (!preset || !isWebLink) return ''
-    if (requiresActiveKey && !activeKey) return ''
-    return resolveChatUrl({
-      template: preset.url,
-      apiKey: requiresActiveKey ? activeKey : undefined,
-      serverAddress,
-    })
-  }, [activeKey, isWebLink, preset, requiresActiveKey, serverAddress])
-
+  if (pending) return <Loader2 className='mx-auto h-8 w-8 animate-spin' />
   if (!preset) {
     return (
       <div className='flex h-full flex-col items-center justify-center gap-4 p-6 text-center'>
@@ -123,11 +107,18 @@ function ChatRouteComponent() {
     )
   }
 
+  const iframeSrc = target
+    ? resolveChatUrl({
+        template: preset.url,
+        apiKey: requiresActiveKey ? activeKey : undefined,
+        serverAddress,
+      })
+    : ''
+
   if (requiresActiveKey && (isError || !activeKey || !iframeSrc)) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Unable to generate chat link. Please check your API keys.'
+    const message = t(
+      'Unable to prepare chat link. Please ensure you have an enabled API key.'
+    )
     return (
       <div className='flex h-full flex-col items-center justify-center p-6'>
         <Alert variant='destructive' className='max-w-xl'>
@@ -138,7 +129,7 @@ function ChatRouteComponent() {
     )
   }
 
-  if (!requiresActiveKey && !iframeSrc) {
+  if (!target || !iframeSrc) {
     return (
       <div className='flex h-full flex-col items-center justify-center p-6'>
         <Alert variant='destructive' className='max-w-xl'>
@@ -153,12 +144,15 @@ function ChatRouteComponent() {
     )
   }
 
+  const policy = chatFramePolicy(target, window.location.origin)
   return (
     <iframe
       src={iframeSrc}
-      key={iframeSrc}
+      key={`${preset.id}:${target.origin}`}
       className='h-full w-full border-0'
-      allow='camera; microphone'
+      sandbox={policy.sandbox}
+      allow={policy.allow}
+      referrerPolicy='no-referrer'
       title={`Chat preset: ${preset.name}`}
     />
   )

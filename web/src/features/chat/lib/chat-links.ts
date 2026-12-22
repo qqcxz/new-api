@@ -74,6 +74,38 @@ function toBase64(value: string) {
   return ''
 }
 
+export function chatWebTarget(template: string): URL | null {
+  if (!HTTP_REGEX.test(template)) return null
+  const authority = template
+    .slice(template.indexOf('://') + 3)
+    .split(/[/?#]/, 1)[0]
+  if (!authority || /[{}@\\\s]/.test(authority)) return null
+  try {
+    const url = new URL(template)
+    if (url.username || url.password) return null
+    if (url.protocol !== 'https:' && chatLinkRequiresApiKey(template)) {
+      return null
+    }
+    return url
+  } catch {
+    return null
+  }
+}
+
+export function chatFramePolicy(url: URL, parentOrigin: string) {
+  // Media capture needs the original origin. Never grant it to a scripted
+  // frame on the console origin.
+  const media = url.protocol === 'https:' && url.origin !== parentOrigin
+  return {
+    sandbox: media
+      ? 'allow-scripts allow-forms allow-same-origin'
+      : 'allow-scripts allow-forms',
+    allow: media
+      ? `camera ${url.origin}; microphone ${url.origin}`
+      : "camera 'none'; microphone 'none'",
+  }
+}
+
 export function detectChatLinkType(url: string): ChatLinkType {
   if (HTTP_REGEX.test(url)) {
     return 'web'
@@ -150,7 +182,37 @@ function normalizeApiKey(apiKey: string): string {
   return trimmed.startsWith('sk-') ? trimmed : `sk-${trimmed}`
 }
 
-export function resolveChatUrl({
+export function resolveChatUrl(params: ResolveChatUrlParams): string {
+  const { template } = params
+  // Built-in application shortcut, without a URL scheme or credentials.
+  if (template === 'ccswitch') return template
+  const web = HTTP_REGEX.test(template)
+  const target = web ? chatWebTarget(template) : null
+  if (web && !target) return ''
+  if (
+    !web &&
+    (!/^[a-z][a-z\d+.-]*:/i.test(template) ||
+      /^(?:https?|javascript|data|vbscript|file|blob|about):/i.test(template))
+  ) {
+    return ''
+  }
+  if (chatLinkRequiresApiKey(template) && !params.apiKey?.trim()) return ''
+  try {
+    const resolved = expandChatTemplate(params)
+    if (
+      target &&
+      (chatLinkRequiresApiKey(resolved) ||
+        new URL(resolved).origin !== target.origin)
+    ) {
+      return ''
+    }
+    return resolved
+  } catch {
+    return ''
+  }
+}
+
+function expandChatTemplate({
   template,
   apiKey,
   serverAddress,

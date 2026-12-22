@@ -35,7 +35,10 @@ type ApiKeysContextType = {
   triggerRefresh: () => void
   resolvedKey: string
   setResolvedKey: React.Dispatch<React.SetStateAction<string>>
-  resolveRealKey: (id: number) => Promise<string | null>
+  resolveRealKey: (
+    id: number,
+    presentation?: { title: string }
+  ) => Promise<string | null>
   resolveRealKeysBatch: (ids: number[]) => Promise<Record<number, string>>
   resolvedKeys: Record<number, string>
   loadingKeys: Record<number, boolean>
@@ -74,7 +77,10 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const resolveRealKey = useCallback(
-    async (id: number): Promise<string | null> => {
+    async (
+      id: number,
+      presentation?: { title: string }
+    ): Promise<string | null> => {
       if (resolvedKeys[id]) return resolvedKeys[id]
       if (id in pendingRequests.current) return pendingRequests.current[id]
 
@@ -87,10 +93,10 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
             setResolvedKeys((prev) => ({ ...prev, [id]: fullKey }))
             return fullKey
           }
-          handleServerError(res, t(ERROR_MESSAGES.UNEXPECTED))
+          handleServerError(res, t(ERROR_MESSAGES.UNEXPECTED), presentation)
           return null
         } catch (error) {
-          handleServerError(error, t(ERROR_MESSAGES.UNEXPECTED))
+          handleServerError(error, t(ERROR_MESSAGES.UNEXPECTED), presentation)
           return null
         } finally {
           delete pendingRequests.current[id]

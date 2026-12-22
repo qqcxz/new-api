@@ -48,9 +48,13 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
-import { resolveChatUrl, type ChatPreset } from '@/features/chat/lib/chat-links'
+import {
+  chatWebTarget,
+  chatLinkRequiresApiKey,
+  resolveChatUrl,
+  type ChatPreset,
+} from '@/features/chat/lib/chat-links'
 import { sendToFluent } from '@/features/chat/lib/send-to-fluent'
-import { useStatus } from '@/hooks/use-status'
 import { getUserModels } from '@/lib/api'
 import { encodeChannelConnectionInfo } from '@/lib/channel-connection-info'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
@@ -94,8 +98,7 @@ export function DataTableRowActions<TData>({
     loadingKeys,
   } = useApiKeys()
   const isEnabled = apiKey.status === API_KEY_STATUS.ENABLED
-  const { status } = useStatus()
-  const { chatPresets, serverAddress } = useChatPresets()
+  const { chatPresets, serverAddress, status } = useChatPresets()
   const userGroup = useAuthStore((s) => s.auth.user?.group) ?? ''
   const [isTogglingStatus, setIsTogglingStatus] = useState(false)
   const [isOpeningAstrLink, setIsOpeningAstrLink] = useState(false)
@@ -111,7 +114,7 @@ export function DataTableRowActions<TData>({
   const toggleLabel = isEnabled ? t('Disable') : t('Enable')
 
   const handleOpenAstrLink = useCallback(async () => {
-    if (isOpeningAstrLink) return
+    if (!status || isOpeningAstrLink) return
     setIsOpeningAstrLink(true)
     try {
       const hasExplicitLimits =
@@ -177,6 +180,7 @@ export function DataTableRowActions<TData>({
       setIsOpeningAstrLink(false)
     }
   }, [
+    status,
     isOpeningAstrLink,
     resolveRealKey,
     apiKey.id,
@@ -193,8 +197,26 @@ export function DataTableRowActions<TData>({
 
   const handleOpenChatPreset = useCallback(
     async (preset: ChatPreset) => {
-      const realKey = await resolveRealKey(apiKey.id)
-      if (!realKey) return
+      if (preset.type === 'web' && !chatWebTarget(preset.url)) {
+        toast.error(t('Invalid chat link. Please contact your administrator.'))
+        return
+      }
+      const needsKey =
+        preset.type === 'fluent' || chatLinkRequiresApiKey(preset.url)
+      const { user, session } = useAuthStore.getState().auth
+      const realKey = needsKey
+        ? await resolveRealKey(apiKey.id, {
+            title: t('Failed to load API keys'),
+          })
+        : ''
+      const current = useAuthStore.getState().auth
+      if (
+        current.user?.id !== user?.id ||
+        current.session?.sid !== session?.sid ||
+        realKey === null
+      ) {
+        return
+      }
 
       if (preset.type === 'fluent') {
         const success = sendToFluent(realKey, serverAddress)
@@ -224,8 +246,12 @@ export function DataTableRowActions<TData>({
       if (typeof window === 'undefined') return
 
       try {
-        window.open(resolvedUrl, '_blank', 'noopener')
+        window.open(resolvedUrl, '_blank', 'noopener,noreferrer')
       } catch {
+        if (preset.type === 'web') {
+          toast.error(t('Unable to open chat'))
+          return
+        }
         window.location.href = resolvedUrl
       }
     },
@@ -348,7 +374,7 @@ export function DataTableRowActions<TData>({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          disabled={isRealKeyLoading || isOpeningAstrLink}
+          disabled={!status || isRealKeyLoading || isOpeningAstrLink}
           onClick={handleOpenAstrLink}
         >
           {t('AstrLink')}

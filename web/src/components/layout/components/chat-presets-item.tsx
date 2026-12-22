@@ -189,13 +189,11 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
         try {
           activeKey = await fetchActiveChatKey()
         } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : t(
-                  'Unable to prepare chat link. Please ensure you have an enabled API key.'
-                )
-          handleServerError(error, message)
+          handleServerError(error, undefined, {
+            title: t(
+              'Unable to prepare chat link. Please ensure you have an enabled API key.'
+            ),
+          })
           return
         } finally {
           loadingPresetIdRef.current = null

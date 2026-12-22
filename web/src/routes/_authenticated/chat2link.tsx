@@ -24,7 +24,11 @@ import { toast } from 'sonner'
 
 import { useActiveChatKey } from '@/features/chat/hooks/use-active-chat-key'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
-import { resolveChatUrl } from '@/features/chat/lib/chat-links'
+import {
+  chatWebTarget,
+  chatLinkRequiresApiKey,
+  resolveChatUrl,
+} from '@/features/chat/lib/chat-links'
 import { handleServerError } from '@/lib/handle-server-error'
 
 export const Route = createFileRoute('/_authenticated/chat2link')({
@@ -34,52 +38,58 @@ export const Route = createFileRoute('/_authenticated/chat2link')({
 function Chat2LinkPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { chatPresets, serverAddress } = useChatPresets()
+  const { chatPresets, serverAddress, pending } = useChatPresets()
 
   const firstWebPreset = useMemo(
     () => chatPresets.find((p) => p.type === 'web'),
     [chatPresets]
   )
 
-  const { data: activeKey, error: keyError } = useActiveChatKey(
-    Boolean(firstWebPreset)
+  const valid = firstWebPreset && Boolean(chatWebTarget(firstWebPreset.url))
+  const needsKey = Boolean(
+    firstWebPreset && valid && chatLinkRequiresApiKey(firstWebPreset.url)
   )
+  const { data: activeKey, error: keyError } = useActiveChatKey(needsKey)
 
   useEffect(() => {
-    if (!firstWebPreset) {
-      if (chatPresets.length > 0) {
-        toast.error(t('No available Web chat links'))
-      }
+    if (pending) return
+    if (!firstWebPreset || !valid) {
+      toast.error(t('No available Web chat links'))
+      void navigate({ to: '/keys', replace: true })
       return
     }
-
-    if (activeKey === undefined && !keyError) return
-
-    if (keyError || !activeKey) {
-      const message =
-        keyError instanceof Error
-          ? keyError.message
-          : t('No enabled tokens available')
-      handleServerError(keyError, message)
-      navigate({ to: '/keys' })
+    if (needsKey && activeKey === undefined && !keyError) return
+    if (needsKey && (keyError || !activeKey)) {
+      handleServerError(keyError, undefined, {
+        title: t(
+          'Unable to prepare chat link. Please ensure you have an enabled API key.'
+        ),
+      })
+      void navigate({ to: '/keys', replace: true })
       return
     }
-
     const url = resolveChatUrl({
       template: firstWebPreset.url,
-      apiKey: activeKey,
+      apiKey: needsKey ? activeKey : undefined,
       serverAddress,
     })
-
-    if (url) {
-      window.location.href = url
+    if (!url) {
+      toast.error(t('Invalid chat link. Please contact your administrator.'))
+      void navigate({ to: '/keys', replace: true })
+      return
     }
+    const link = document.createElement('a')
+    link.referrerPolicy = 'no-referrer'
+    link.href = url
+    link.click()
   }, [
     firstWebPreset,
     activeKey,
     keyError,
     serverAddress,
-    chatPresets.length,
+    pending,
+    valid,
+    needsKey,
     navigate,
     t,
   ])

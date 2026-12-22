@@ -28,6 +28,7 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 export async function fetchActiveChatKey() {
+  const { user, session } = useAuthStore.getState().auth
   const result = await getApiKeys({ p: 1, size: 50 })
   if (!result.success) {
     throw createServerError(result, t('Failed to load API keys'))
@@ -39,7 +40,18 @@ export async function fetchActiveChatKey() {
     throw new Error('No enabled API keys found. Create or enable one first.')
   }
 
+  const checkSession = () => {
+    const current = useAuthStore.getState().auth
+    if (
+      current.user?.id !== user?.id ||
+      current.session?.sid !== session?.sid
+    ) {
+      throw new DOMException('Cancelled', 'AbortError')
+    }
+  }
+  checkSession()
   const keyResult = await fetchTokenKey(active.id)
+  checkSession()
   if (!keyResult.success || !keyResult.data?.key) {
     throw createServerError(keyResult, t('Failed to load API keys'))
   }
@@ -53,11 +65,14 @@ export async function fetchActiveChatKey() {
 export function useActiveChatKey(enabled: boolean) {
   const userId = useAuthStore((state) => state.auth.user?.id)
 
+  const sessionId = useAuthStore((state) => state.auth.session?.sid)
   return useQuery({
-    queryKey: ['chat-active-key', userId],
+    queryKey: ['chat-active-key', userId, sessionId],
     queryFn: async () => requireServerSuccess(await fetchActiveChatKey()),
     enabled: enabled && Boolean(userId),
     staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000,
+    gcTime: 0,
+    retry: false,
+    meta: { errorToast: false },
   })
 }
