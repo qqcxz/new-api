@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -23,6 +24,9 @@ import { SectionPageLayout } from '@/components/layout'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
+import { handleServerError } from '@/lib/handle-server-error'
+import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
@@ -59,8 +63,39 @@ interface WalletProps {
 
 export function Wallet(props: WalletProps) {
   const { t } = useTranslation()
-  const [user, setUser] = useState<UserWalletData | null>(null)
-  const [userLoading, setUserLoading] = useState(true)
+  const client = useQueryClient()
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const sessionId = useAuthStore((state) => state.auth.session?.sid)
+  const profileKey = useMemo(
+    () => ['wallet', 'profile', userId, sessionId],
+    [userId, sessionId]
+  )
+  const {
+    data: user = null,
+    isFetching: userLoading,
+    refetch,
+    error,
+  } = useQuery({
+    queryKey: profileKey,
+    enabled: Boolean(userId),
+    retry: false,
+    gcTime: 0,
+    meta: { errorToast: false },
+    queryFn: async ({ signal }): Promise<UserWalletData | null> =>
+      requireServerSuccess(await getSelf(signal)).data ?? null,
+  })
+  useEffect(() => {
+    if (error) {
+      handleServerError(error, undefined, {
+        title: t('Failed to load profile'),
+      })
+    }
+  }, [error, t])
+  const fetchUser = useCallback(async () => {
+    // An initial request can still be in flight when the balance changes.
+    await client.cancelQueries({ queryKey: profileKey, exact: true })
+    await refetch()
+  }, [client, profileKey, refetch])
   const [topupAmount, setTopupAmount] = useState(0)
   const [selectedPreset, setSelectedPreset] = useState<number | null>(null)
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
@@ -70,7 +105,16 @@ export function Wallet(props: WalletProps) {
   >(null)
   const [paymentLoading, setPaymentLoading] = useState<string | null>(null)
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
-  const [billingDialogOpen, setBillingDialogOpen] = useState(false)
+  const [billingDialogOpen, setBillingDialogOpen] = useState(
+    Boolean(props.initialShowHistory)
+  )
+  const [historyRequested, setHistoryRequested] = useState(
+    props.initialShowHistory
+  )
+  if (historyRequested !== props.initialShowHistory) {
+    setHistoryRequested(props.initialShowHistory)
+    if (props.initialShowHistory) setBillingDialogOpen(true)
+  }
   const [redemptionCode, setRedemptionCode] = useState('')
   const [creemDialogOpen, setCreemDialogOpen] = useState(false)
   const [selectedCreemProduct, setSelectedCreemProduct] =
@@ -100,31 +144,11 @@ export function Wallet(props: WalletProps) {
   const { processing: pancakeProcessing, processWaffoPancakePayment } =
     useWaffoPancakePayment()
 
-  // Fetch and refresh user data
-  const fetchUser = useCallback(async () => {
-    try {
-      setUserLoading(true)
-      const response = await getSelf()
-      if (response.success && response.data) {
-        setUser(response.data as UserWalletData)
-      }
-    } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error('Failed to fetch user data:', error)
-    } finally {
-      setUserLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
-    fetchUser()
-  }, [fetchUser])
-
-  useEffect(() => {
-    if (props.initialShowHistory) {
-      setBillingDialogOpen(true)
-      window.history.replaceState({}, '', window.location.pathname)
-    }
+    if (!props.initialShowHistory) return
+    const url = new URL(window.location.href)
+    url.searchParams.delete('show_history')
+    window.history.replaceState(window.history.state, '', url)
   }, [props.initialShowHistory])
 
   // Initialize topup amount when topup info is loaded

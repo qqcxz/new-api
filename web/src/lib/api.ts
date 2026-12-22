@@ -41,8 +41,9 @@ export type { ApiRequestConfig } from '@/lib/http-client'
 // User APIs
 // ============================================================================
 
-export async function getSelf() {
+export async function getSelf(signal?: AbortSignal) {
   const res = await api.get('/api/user/self', {
+    ...(signal ? { signal, disableDuplicate: true } : {}),
     skipErrorHandler: true,
   })
   return res.data
